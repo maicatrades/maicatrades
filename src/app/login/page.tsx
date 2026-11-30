@@ -27,7 +27,8 @@ export default function LoginPage() {
       return;
     }
 
-    window.location.assign("/pro");
+    const next = new URLSearchParams(window.location.search).get("next");
+    window.location.assign(next === "/pro/mtr" ? next : "/pro");
   }
 
   return (

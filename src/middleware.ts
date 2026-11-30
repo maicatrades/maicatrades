@@ -25,7 +25,7 @@ export async function middleware(request: NextRequest) {
   } = await supabase.auth.getUser();
   const path = request.nextUrl.pathname;
 
-  if (!user && (path === "/pro" || path.startsWith("/api/pro/"))) {
+  if (!user && (path === "/pro" || path.startsWith("/pro/") || path.startsWith("/api/pro/"))) {
     if (path.startsWith("/api/")) {
       return NextResponse.json(
         { success: false, error: "Authentication required." },
