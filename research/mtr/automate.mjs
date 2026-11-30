@@ -11,6 +11,7 @@ const sha = value => crypto.createHash('sha256').update(value).digest('hex');
 
 function safeFailure(message) {
   if (typeof message !== 'string') return null;
+  if (/^[A-Z.]+: cross-provider OHLC mismatch; review required \(\d{4}-\d{2}-\d{2} (?:open|high|low|close): saved \d+\.\d{6}, incoming \d+\.\d{6}, difference \d+\.\d{4}%\)$/.test(message)) return message;
   return /^(?:[A-Z.]+ (?:eod|splits): HTTP \d{3}|(?:Twelve Data|Massive) HTTP \d{3}|[A-Z.]+: (?:cross-provider OHLC mismatch; review required|split history mismatch; review required|newly reported historical split; review required|missing completed SPY-calendar session|fewer than five overlap sessions; review required|fewer than 60 completed candles)|Collected SPY data is stale; retry will refresh SPY\.)$/.test(message) ? message : null;
 }
 
