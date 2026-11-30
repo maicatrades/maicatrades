@@ -67,12 +67,22 @@ export function checkOverlap(symbol,rows,baseline,splits,from,through){
  if(window.some(b=>!by.has(b.date)))throw Error(`${symbol}: missing frozen overlap session`);
  const windowStart=window[0].date,boundary=window.at(-1).date;
  let maxRelativeDifference=0,olderOverlapMaxRelativeDifference=0;
+ let largestDifference;
  for(const row of rows){const old=prior.get(row.date);if(!old)continue;
-  const delta=Math.max(...['open','high','low','close'].map(k=>Math.abs(row[k]-old[k])/old[k]));
-  if(row.date>=windowStart&&row.date<=boundary)maxRelativeDifference=Math.max(maxRelativeDifference,delta);
-  else if(row.date<windowStart)olderOverlapMaxRelativeDifference=Math.max(olderOverlapMaxRelativeDifference,delta);
+  for(const field of ['open','high','low','close']){
+   const delta=Math.abs(row[field]-old[field])/old[field];
+   if(row.date>=windowStart&&row.date<=boundary&&delta>maxRelativeDifference){
+    maxRelativeDifference=delta;
+    largestDifference={date:row.date,field,saved:old[field],incoming:row[field]};
+   }else if(row.date<windowStart){
+    olderOverlapMaxRelativeDifference=Math.max(olderOverlapMaxRelativeDifference,delta);
+   }
+  }
  }
- if(maxRelativeDifference>PARITY_TOLERANCE)throw Error(`${symbol}: cross-provider OHLC mismatch; review required`);
+ if(maxRelativeDifference>PARITY_TOLERANCE){
+  const {date,field,saved,incoming}=largestDifference;
+  throw Error(`${symbol}: cross-provider OHLC mismatch; review required (${date} ${field}: saved ${saved.toFixed(6)}, incoming ${incoming.toFixed(6)}, difference ${(maxRelativeDifference*100).toFixed(4)}%)`);
+ }
  const known=new Map(baseline.splits.filter(s=>s.date>=from&&s.date<=boundary).map(s=>[s.date,ratio(s)]));
  const fresh=new Map(splits.map(s=>[s.date,ratio(s)])),legacyActionDifferences=[];
  for(const [date,value] of known)if(!fresh.has(date)||Math.abs(fresh.get(date)/value-1)>1e-10){
