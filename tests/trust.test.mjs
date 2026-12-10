@@ -42,10 +42,31 @@ test('duplicate, intraday, final and concurrent snapshot writes never replace fi
  await assert.rejects(writeScoreSnapshot(db,{...row,market_score:null}),/Invalid/);
 });
 test('market score API returns finalized close on weekends without contacting providers or writing',async()=>{
- const db=database([{trading_date:'2026-11-13',market_score:41,market_label:'Bearish',snapshot_status:'final',updated_at:'2026-11-13T21:05:00Z'}]);globalThis.testDatabase=db;
+ const db=database([{trading_date:'2026-11-13',market_score:41,market_label:'Bearish',snapshot_status:'final',updated_at:'2026-11-13T21:05:00Z'},
+  {trading_date:'2026-11-12',market_score:31,market_label:'Strong Bearish',snapshot_status:'final'},
+  {trading_date:'2026-11-10',market_score:1,market_label:'Strong Bearish',snapshot_status:'final'},
+ ]);globalThis.testDatabase=db;
  const OriginalDate=Date;globalThis.Date=class extends OriginalDate{constructor(...args){super(...(args.length?args:['2026-11-15T15:00:00Z']));}static now(){return new OriginalDate('2026-11-15T15:00:00Z').valueOf();}};
  const originalFetch=globalThis.fetch;globalThis.fetch=()=>{throw Error('Unexpected provider request');};
- try{const {GET}=await import('../src/app/api/market-score/route.ts');const response=await GET();const data=await response.json();assert.equal(response.status,200);assert.equal(data.score,41);assert.equal(data.snapshotStatus,'final');assert.equal(data.scoreAsOf,'2026-11-13');assert.equal(data.fiveDayAverage,null);assert.equal(db.calls.some(c=>['update','upsert'].includes(c.action)),false);assert.equal(response.headers.get('cache-control'),'no-store, max-age=0');}
+ try{const {GET}=await import('../src/app/api/market-score/route.ts');const response=await GET();const data=await response.json();assert.equal(response.status,200);assert.equal(data.score,41);assert.equal(data.snapshotStatus,'final');assert.equal(data.scoreAsOf,'2026-11-13');assert.equal(data.fiveDayAverage,null);assert.equal(db.calls.some(c=>['update','upsert'].includes(c.action)),false);assert.equal(response.headers.get('cache-control'),'no-store, max-age=0');
+  assert.equal(data.previousTradingDate, '2026-11-12');
+  assert.equal(data.scoreChange, 10);
+
+  for (const invalidScore of [null, -1, 101]) {
+    db.rows[1].market_score = invalidScore;
+    const result = await (await GET()).json();
+    assert.equal(result.previousScore, null);
+    assert.equal(result.scoreChange, null);
+  }
+
+  db.rows.splice(1, 1);
+  const gap = await (await GET()).json();
+  assert.equal(gap.score, 41);
+  assert.equal(gap.previousScore, null);
+  assert.equal(gap.previousTradingDate, null);
+  assert.equal(gap.previousLabel, null);
+  assert.equal(gap.scoreChange, null);
+ }
  finally{globalThis.Date=OriginalDate;globalThis.fetch=originalFetch;}
 });
 test('Pro API enforces authentication, selects latest 250 final records and does not call a gap five sessions',async()=>{

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { isReadOnlyPreview } from "@/lib/read-only-preview";
 import { supabaseAdmin } from "@/lib/supabase";
 import { explainBackdrop } from "@/lib/market-explanation";
-import { marketSession } from "@/lib/market-session";
+import { marketSession, previousTradingDate as previousMarketSession } from "@/lib/market-session";
 import { rollingScoreWindow, writeScoreSnapshot, validScore } from "@/lib/score-history";
 export const dynamic = "force-dynamic";
 
@@ -1203,12 +1203,12 @@ async function getStoredMarketScoreFallback(expectedDate?: string) {
       return null;
     }
 
-    const previous = data[1] ?? null;
-    const previousScore = previous
-      ? Number(previous.market_score)
-      : null;
+    const previous = data[1];
+    const previousScore = Number(previous?.market_score);
     const validPreviousScore =
-      previousScore !== null && Number.isFinite(previousScore)
+      previous?.trading_date === previousMarketSession(current.trading_date) &&
+      previous?.market_score != null &&
+      validScore(previousScore)
         ? previousScore
         : null;
     const scoreChange =
@@ -1228,8 +1228,8 @@ async function getStoredMarketScoreFallback(expectedDate?: string) {
         approach: current.approach ?? getEnvironment(score).approach,
       },
       previousScore: validPreviousScore,
-      previousTradingDate: previous?.trading_date ?? null,
-      previousLabel: previous?.market_label ?? null,
+      previousTradingDate: validPreviousScore === null ? null : previous.trading_date,
+      previousLabel: validPreviousScore === null ? null : previous.market_label ?? null,
       scoreChange,
       scoreTrend: getScoreTrend(scoreChange),
       fiveDayAverage,
@@ -1433,6 +1433,7 @@ export async function GET() {
     const label = getMarketLabel(score);
     const environment = getEnvironment(score);
 
+    const expectedPreviousDate = previousMarketSession(currentTradingDate);
     let previousScore: number | null = null;
     let previousTradingDate: string | null = null;
     let previousLabel: string | null = null;
@@ -1455,7 +1456,7 @@ export async function GET() {
           "Unable to retrieve previous Market Score:",
           previousScoreError,
         );
-      } else if (previousScoreRow) {
+      } else if (previousScoreRow && previousScoreRow.trading_date === expectedPreviousDate) {
         const storedPreviousScore = Number(
           previousScoreRow.market_score,
         );
