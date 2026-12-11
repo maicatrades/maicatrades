@@ -650,6 +650,40 @@ async function getPreviousWeeklyTrade(weekKey: string) {
   return (data as WeeklyTradeRow | null) ?? null;
 }
 
+async function getLastTradeResult() {
+  const outcomes = [
+    { status: "TARGET_HIT", dateColumn: "target_hit_at" },
+    { status: "STOPPED_OUT", dateColumn: "stopped_out_at" },
+  ] as const;
+
+  try {
+    const results = await Promise.all(outcomes.map(async ({ status, dateColumn }) => {
+      const { data, error } = await supabaseAdmin
+        .from("trade_ideas_weekly")
+        .select("symbol, direction, entry_triggered_at, target_hit_at, stopped_out_at")
+        .eq("status", status)
+        .not("entry_triggered_at", "is", null)
+        .not(dateColumn, "is", null)
+        .order(dateColumn, { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (error) throw error;
+      const closedAt = data?.[dateColumn];
+      if (!data || !closedAt || !Number.isFinite(Date.parse(closedAt)) ||
+          Date.parse(closedAt) < Date.parse(data.entry_triggered_at)) return null;
+      return { symbol: data.symbol, direction: data.direction, status, closedAt };
+    }));
+
+    return results
+      .filter(result => result !== null)
+      .sort((a, b) => Date.parse(b.closedAt) - Date.parse(a.closedAt))[0] ?? null;
+  } catch (error) {
+    console.error("Unable to load last completed Trade Idea:", error);
+    return null;
+  }
+}
+
 async function updateWeeklyOutcome(
   weeklyTrade: WeeklyTradeRow,
   series: MarketSeries,
@@ -2024,6 +2058,7 @@ export async function GET() {
         rankings: [], marketContext: recorded.market_context,
         scan: {locked: true, message: "Read-only preview of a saved record. No scan, entry upgrade or outcome update was performed."},
         weekly: weeklyMetadata(recorded), previousWeekly: null,
+        lastTradeResult: await getLastTradeResult(),
         preview: {readOnly: true, storedRecord: true, sourceWeek: recorded.week_key, capturedAt: recorded.locked_at},
         updatedAt: recorded.locked_at,
       }, {headers: {"Cache-Control": "private, no-store, max-age=0"}});
@@ -2076,6 +2111,7 @@ export async function GET() {
         },
         weekly: weeklyMetadata(updatedWeeklyTrade),
         previousWeekly,
+        lastTradeResult: await getLastTradeResult(),
         methodology: {
           version: "MaicaTrades structural-entry model 4.4",
           weeklyLock:
@@ -2186,6 +2222,7 @@ export async function GET() {
             status: null,
           },
       previousWeekly,
+      lastTradeResult: await getLastTradeResult(),
       methodology: {
         version: "MaicaTrades structural-entry model 4.4",
         availableMaximum: 96,

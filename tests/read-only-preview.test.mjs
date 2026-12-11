@@ -58,11 +58,16 @@ test('Trade Idea preview reads a saved record without quotes, scans, lifecycle r
  let row={id:'fixture',week_key:'2026-11-15',symbol:'TEST',status:'ACTIVE',direction:'LONG',entry_price:100,stop_price:95,target_price:110,
   locked_at:'2026-11-16T00:00:00Z',entry_triggered_at:'2026-11-16T15:00:00Z',target_hit_at:null,stopped_out_at:null,
   idea_snapshot:{symbol:'TEST',direction:'LONG',entry:100,stopLoss:95,target:110,price:101,chart:[]},market_context:{direction:'Neutral'}};
- globalThis.testDatabase={from(){queries++;const chain={select(){return chain;},eq(){return chain;},lt(){return chain;},order(){return chain;},limit(){return chain;},async maybeSingle(){return {data:row,error:null};},update(){writes++;throw Error('Write attempted');},insert(){writes++;throw Error('Write attempted');},upsert(){writes++;throw Error('Write attempted');}};return chain;}};
+ const priorResults = {
+  TARGET_HIT: {symbol:'HIT',direction:'LONG',entry_triggered_at:'2026-11-02T15:00:00Z',target_hit_at:'2026-11-05T15:00:00Z'},
+  STOPPED_OUT: {symbol:'STOP',direction:'SHORT',entry_triggered_at:'2026-11-09T15:00:00Z',stopped_out_at:'2026-11-12T15:00:00Z'},
+ };
+ globalThis.testDatabase={from(){queries++;let status;const chain={select(){return chain;},eq(key,value){if(key==='status')status=value;return chain;},not(){return chain;},lt(){return chain;},order(){return chain;},limit(){return chain;},async maybeSingle(){return {data:status?priorResults[status]:row,error:null};},update(){writes++;throw Error('Write attempted');},insert(){writes++;throw Error('Write attempted');},upsert(){writes++;throw Error('Write attempted');}};return chain;}};
  globalThis.fetch=()=>{throw Error('Provider must not be contacted');};
  try{
   const {GET}=await import('../src/app/api/trade-idea/route.ts');let response=await GET();let result=await response.json();
-  assert.equal(response.status,200);assert.equal(result.success,true);assert.equal(result.idea.price,101);assert.equal(result.weekly.status,'ACTIVE');assert.equal(result.preview.readOnly,true);assert.equal(result.preview.storedRecord,true);assert.equal(queries,1);assert.equal(writes,0);
+  assert.equal(response.status,200);assert.equal(result.success,true);assert.equal(result.idea.price,101);assert.equal(result.weekly.status,'ACTIVE');assert.equal(result.preview.readOnly,true);assert.equal(result.preview.storedRecord,true);assert.equal(queries,3);assert.equal(writes,0);
+  assert.deepEqual(result.lastTradeResult,{symbol:'STOP',direction:'SHORT',status:'STOPPED_OUT',closedAt:'2026-11-12T15:00:00Z'});
   row=null;queries=0;result=await (await GET()).json();assert.equal(result.success,false);assert.match(result.error,/no saved Trade Idea/);assert.equal(queries,2);assert.equal(writes,0);
  }finally{globalThis.fetch=originalFetch;if(previous===undefined)delete process.env.MAICATRADES_READ_ONLY_PREVIEW;else process.env.MAICATRADES_READ_ONLY_PREVIEW=previous;}
 });

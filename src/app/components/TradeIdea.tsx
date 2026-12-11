@@ -1,5 +1,7 @@
 "use client";
 
+import LastTradeIdeaResult, { type TradeIdeaResult } from "./LastTradeIdeaResult";
+
 import { tradePrefillUrl } from "@/lib/trade-prefill";
 import { useRouter } from "next/navigation";
 import { fetchDashboardJson } from "@/lib/dashboard-api";
@@ -39,6 +41,7 @@ type TradeIdeaData = {
 };
 
 type TradeIdeaResponse = {
+  lastTradeResult?: TradeIdeaResult | null;
   success: boolean;
   idea?: TradeIdeaData;
   hasActiveTradeIdea?: boolean;
@@ -423,6 +426,11 @@ export default function TradeIdea() {
   const isShort = idea.direction === "SHORT";
 
   const weekly = data?.weekly;
+  const result = data?.lastTradeResult;
+  const lastTradeResult = result?.symbol === idea.symbol &&
+    result.closedAt === (weekly?.targetHitAt ?? weekly?.stoppedOutAt)
+    ? null
+    : result;
   const terminalStatus =
     weekly?.status === "TARGET_HIT" ||
     weekly?.status === "STOPPED_OUT" ||
@@ -492,6 +500,8 @@ export default function TradeIdea() {
             </p>
           </div>
         </div>
+
+        <LastTradeIdeaResult result={lastTradeResult} />
 
         <div className="border-t border-slate-800 px-5 py-4">
           <span className="inline-flex items-center text-sm font-medium text-blue-400 transition group-hover:text-blue-300">
@@ -773,6 +783,8 @@ export default function TradeIdea() {
           </div>
         </div>
       </div>
+
+      <LastTradeIdeaResult result={lastTradeResult} />
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 px-5 py-4">
         <span className="inline-flex items-center text-sm font-medium text-blue-400 transition group-hover:text-blue-300">View Full Trade Breakdown →</span>
