@@ -3,16 +3,30 @@ import { previousTradingDate, isTradingDate } from './market-session';
 export function validScore(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value>=0 && value<=100;
 }
-export function rollingScoreWindow(rows: Array<{tradingDate:string;score:unknown}>) {
-  const sorted = [...rows].sort((a,b)=>b.tradingDate.localeCompare(a.tradingDate));
-  const window: Array<{tradingDate:string;score:number}> = [];
-  for (const row of sorted) {
-    if (!validScore(row.score) || (window.length && row.tradingDate!==previousTradingDate(window.at(-1)!.tradingDate))) break;
-    window.push({tradingDate:row.tradingDate,score:row.score});
-    if (window.length===5) break;
+export function rollingScoreWindow(
+  rows: Array<{ tradingDate: string; score: unknown }>,
+  endDate: string | null = rows.map(row => row.tradingDate).sort().at(-1) ?? null,
+) {
+  const scores = new Map(rows.map(row => [row.tradingDate, row.score]));
+  const dates: string[] = [];
+  let total = 0;
+  let expectedDate = endDate;
+
+  while (expectedDate && dates.length < 5) {
+    const score = scores.get(expectedDate);
+    if (!validScore(score)) break;
+    total += score;
+    dates.push(expectedDate);
+    expectedDate = previousTradingDate(expectedDate);
   }
-  return {average:window.length===5 ? Math.round(window.reduce((s,r)=>s+r.score,0)/5*10)/10 : null,
-    dates:window.map(r=>r.tradingDate), sampleSize:window.length};
+
+  const complete = dates.length === 5;
+  return {
+    average: complete ? Math.round(total / 5 * 10) / 10 : null,
+    dates,
+    sampleSize: dates.length,
+    missingDate: complete ? null : expectedDate,
+  };
 }
 // Both operations are atomic conditional writes. Never read-then-unconditionally-upsert.
 // Concurrent finalizers can only promote one intraday row or insert one missing row.

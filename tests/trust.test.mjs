@@ -6,8 +6,9 @@ function database(initial=[]){
  const rows=structuredClone(initial),calls=[];
  return {rows,calls,from(table){const filters=[];let action='select',row,options,desc=false,limit=Infinity;
  const query={select(){return query;},update(value){action='update';row=value;return query;},upsert(value,opts){action='upsert';row=value;options=opts;return query;},
- eq(key,value){filters.push([key,value,'eq']);return query;},lt(key,value){filters.push([key,value,'lt']);return query;},order(key,opts){desc=!opts.ascending;calls.push({table,key,...opts});return query;},limit(n){limit=n;return query;},
- then(resolve){calls.push({table,action,filters,options});let matched=rows.filter(r=>filters.every(([k,v,op])=>op==='lt'?r[k]!=null&&r[k]<v:r[k]===v));
+ eq(key,value){filters.push([key,value,'eq']);return query;},lt(key,value){filters.push([key,value,'lt']);return query;},lte(key,value){filters.push([key,value,'lte']);return query;},order(key,opts){desc=!opts.ascending;calls.push({table,key,...opts});return query;},limit(n){limit=n;return query;},
+ async maybeSingle(){const result=await query;return {...result,data:result.data[0]??null};},
+ then(resolve){calls.push({table,action,filters,options});let matched=rows.filter(r=>filters.every(([k,v,op])=>op==='lt'?r[k]!=null&&r[k]<v:op==='lte'?r[k]!=null&&r[k]<=v:r[k]===v));
  if(action==='update'){for(const r of matched)Object.assign(r,row);return Promise.resolve({data:matched,error:null}).then(resolve);}
  if(action==='upsert'){const old=rows.find(r=>r.trading_date===row.trading_date);if(!old)rows.push(structuredClone(row));else if(!options?.ignoreDuplicates)Object.assign(old,row);return Promise.resolve({data:null,error:null}).then(resolve);}
  matched.sort((a,b)=>(desc?-1:1)*a.trading_date.localeCompare(b.trading_date));return Promise.resolve({data:structuredClone(matched.slice(0,limit)),error:null}).then(resolve);}};return query;}};
@@ -102,6 +103,52 @@ test('backdrop explanation only uses available same-session breadth',async()=>{
  assert.match(explainBackdrop(41,66.53,false),/unavailable/);
  assert.match(explainBackdrop(41,null,true),/unavailable/);
  assert.doesNotMatch(explainBackdrop(41,66.53,true),/Technology/);
+});
+test('provisional Market Score shows the last five finalized closes and identifies gaps', async () => {
+  const tradingDate = '2026-11-16';
+  const now = Date.parse(tradingDate + 'T15:00:00Z');
+  const dates = [tradingDate];
+  for (let index = 0; index < 64; index++) {
+    dates.push(previousTradingDate(dates.at(-1)));
+  }
+  const db = globalThis.testDatabase;
+  db.rows.splice(0, db.rows.length, ...dates.slice(0, 7).map((date, index) => ({
+    trading_date: date,
+    market_score: index === 0 ? 99 : index * 10,
+    snapshot_status: index === 0 ? 'intraday' : 'final',
+  })));
+  const OriginalDate = Date;
+  const originalFetch = globalThis.fetch;
+  globalThis.Date = class extends OriginalDate {
+    constructor(...args) { super(...(args.length ? args : [now])); }
+    static now() { return now; }
+  };
+  const timestamp = [...dates].reverse().map(date => Date.parse(date + 'T15:00:00Z') / 1000);
+  globalThis.fetch = async () => Response.json({
+    chart: { result: [{
+      meta: { marketState: 'REGULAR', regularMarketPrice: 100, regularMarketTime: now / 1000 },
+      timestamp,
+      indicators: { quote: [{ close: timestamp.map(() => 100) }] },
+    }] },
+  });
+
+  try {
+    const { GET } = await import('../src/app/api/market-score/route.ts');
+    const result = await (await GET()).json();
+    assert.equal(result.snapshotStatus, 'provisional');
+    assert.equal(result.fiveDayAverage, 30);
+    assert.deepEqual(result.fiveDayAverageDates, dates.slice(1, 6));
+    assert.equal(result.fiveDayAverageMissingDate, null);
+
+    db.rows.splice(1, 1);
+    const gap = await (await GET()).json();
+    assert.equal(gap.fiveDayAverage, null);
+    assert.equal(gap.fiveDayAverageSampleSize, 0);
+    assert.equal(gap.fiveDayAverageMissingDate, dates[1]);
+  } finally {
+    globalThis.Date = OriginalDate;
+    globalThis.fetch = originalFetch;
+  }
 });
 test('invalid provider responses fail closed without history writes',async()=>{
  const db=globalThis.testDatabase;db.rows.splice(0);db.calls.splice(0);

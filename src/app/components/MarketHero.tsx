@@ -35,6 +35,7 @@ type MarketScoreResponse = {
   fiveDayAverage: number | null;
   fiveDayAverageSampleSize: number;
   fiveDayAverageDates: string[];
+  fiveDayAverageMissingDate?: string | null;
   updatedAt: string;
   isFallback?: boolean;
   fallbackMessage?: string;
@@ -254,7 +255,7 @@ export default function MarketHero({
             <div className="mt-5 flex items-center gap-3 rounded-xl border border-slate-700/80 bg-slate-950/50 px-4 py-2.5">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">
-                  5-Day Average
+                  5-Day Closing Average
                 </p>
                 <p className="mt-0.5 text-xs text-slate-400">
                   {fiveDayDirection ? (
@@ -262,7 +263,9 @@ export default function MarketHero({
                       {fiveDayDirection}
                     </span>
                   ) : (
-                    "Building history"
+                    marketScore?.fiveDayAverageMissingDate
+                      ? `Missing close: ${marketScore.fiveDayAverageMissingDate}`
+                      : loading ? "Loading history" : "History unavailable"
                   )}
                 </p>
               </div>
