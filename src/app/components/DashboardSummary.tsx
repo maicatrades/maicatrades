@@ -475,7 +475,7 @@ export default function DashboardSummary({
               >
                 <ScoreTrendIcon size={14} />
                 <span>
-                  Baseline established
+                  Prior-session comparison unavailable
                 </span>
               </div>
             )}

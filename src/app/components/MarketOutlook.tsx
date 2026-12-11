@@ -194,15 +194,6 @@ function getStructuralHeadline(label?: string) {
   return "Calculating today’s market environment...";
 }
 
-function getPriorSessionHeadline(label?: string) {
-  if (label === "Strong Bullish") return "The previous regular session closed with broad bullish strength.";
-  if (label === "Bullish") return "Previous session: buyers remained in control.";
-  if (label === "Neutral") return "The previous regular session closed with mixed conditions.";
-  if (label === "Bearish") return "The previous regular session closed with sellers holding the edge.";
-  if (label === "Strong Bearish") return "The previous regular session closed in a high-risk environment.";
-  return "Reviewing the previous regular-session environment...";
-}
-
 function getPremarketHeadline(
   label: string | undefined,
   tone: "Risk-On" | "Risk-Off" | "Mixed" | null,
@@ -211,18 +202,18 @@ function getPremarketHeadline(
 
   if (tone === "Risk-Off") {
     return bullishBase
-      ? "Bullish prior-session base, but premarket risk has elevated."
-      : "Premarket weakness is adding risk to the prior-session backdrop.";
+      ? "Premarket weakness is testing the bullish backdrop."
+      : "Premarket weakness is adding risk to the backdrop.";
   }
 
   if (tone === "Risk-On") {
     return bullishBase
-      ? "Prior-session bullish strength is supported by premarket action."
-      : "Premarket strength is improving the prior-session backdrop.";
+      ? "Premarket strength supports the bullish backdrop."
+      : "Premarket strength is improving the backdrop.";
   }
 
   return bullishBase
-    ? "Prior-session bullish base; premarket signals are mixed."
+    ? "Premarket signals are mixed against a bullish backdrop."
     : "Premarket signals are mixed. Wait for the opening session to confirm direction.";
 }
 
@@ -234,10 +225,10 @@ function getPremarketApproach(
   }
 
   if (tone === "Risk-On") {
-    return "Premarket index strength supports the prior-session backdrop, but wait for regular-session confirmation before increasing risk.";
+    return "Premarket index strength supports the backdrop, but wait for regular-session confirmation before increasing risk.";
   }
 
-  return "The previous-session score remains the structural baseline. Premarket signals are divided, so wait for clearer confirmation after the open.";
+  return "Premarket signals are divided. Wait for clearer confirmation after the open.";
 }
 
 function getMarketHeadline(
@@ -324,7 +315,7 @@ function getMarketApproach(
     marketPulseSummary?.marketTone;
 
   if (marketTone === "Strong selling pressure") {
-    return "Broad selling pressure is overriding the constructive backdrop today. Stay selective and wait for stabilization before adding long exposure.";
+    return "Wait for selling pressure to ease before adding long exposure.";
   }
 
   if (marketTone === "Defensive") {
@@ -389,7 +380,7 @@ export default function MarketOutlook({
             premarketTone,
           )
         : isPremarket
-          ? getPriorSessionHeadline(
+          ? getStructuralHeadline(
               marketScore?.label,
             )
       : getMarketHeadline(
@@ -399,13 +390,13 @@ export default function MarketOutlook({
 
   const approach =
     unavailable
-      ? "Waiting for SPY, QQQ, and VIX to provide verified data from the same trading session. The dashboard will retry automatically."
+      ? "The dashboard will retry automatically."
       : loading || marketPulseLoading
       ? "Analyzing trend, momentum, sector participation, volatility, and current-session conditions."
       : isPremarket && premarketWindowOpen
         ? getPremarketApproach(premarketTone)
         : isPremarket
-          ? "This score reflects the previous regular-session close. Premarket context is still developing and will be evaluated after 8:30 AM ET."
+          ? "Premarket context will be evaluated after 8:30 AM ET."
       : getMarketApproach(
           marketScore,
           marketPulseSummary,
@@ -423,7 +414,7 @@ export default function MarketOutlook({
       icon: TrendingUp,
     },
     {
-      label: "Sector Breadth",
+      label: "Sector Strength",
       type: "sectors" as const,
       value: getComponentLabel(
         sectorPercent,

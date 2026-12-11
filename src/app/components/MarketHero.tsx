@@ -229,9 +229,11 @@ export default function MarketHero({
               loading={loading}
               contextLabel={
                 marketScore?.isFallback
-                  ? "Latest verified stored snapshot"
+                  ? "Latest finalized score"
                   : isPremarket
-                  ? "Previous regular-session close"
+                  ? marketScore?.snapshotStatus === "final"
+                    ? "Finalized closing score"
+                    : "Provisional score"
                   : "Multi-day backdrop"
               }
             />
