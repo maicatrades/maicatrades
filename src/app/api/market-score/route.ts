@@ -1235,6 +1235,7 @@ async function getStoredMarketScoreFallback(expectedDate?: string) {
       fiveDayAverage,
       fiveDayAverageSampleSize: rolling.sampleSize,
       fiveDayAverageDates: rolling.dates,
+      fiveDayAverageMissingDate: rolling.missingDate,
       explanation: explainBackdrop(score, current.breadth_score == null ? null : Number(current.breadth_score), current.breadth_trading_date === current.trading_date),
       snapshotStatus: "final",
       scoreAsOf: String(current.trading_date),
@@ -1480,47 +1481,33 @@ export async function GET() {
 
     const scoreTrend = getScoreTrend(scoreChange);
 
-    let fiveDayAverage: number | null = null;
-    let fiveDayAverageSampleSize = 0;
-    let fiveDayAverageDates: string[] = [];
+    let finalizedWindow = rollingScoreWindow([]);
+    let provisionalWindow = rollingScoreWindow([]);
 
-    try {
-      const { data: priorScoreRows, error: priorScoresError } =
-        await supabaseAdmin
+    if (session.completedDate) {
+      try {
+        const { data: priorScoreRows, error } = await supabaseAdmin
           .from("market_score_history")
           .select("trading_date, market_score")
           .eq("snapshot_status", "final")
-          .lt("trading_date", currentTradingDate)
+          .lte("trading_date", session.completedDate)
           .order("trading_date", { ascending: false })
-          .limit(4);
+          .limit(5);
 
-      if (priorScoresError) {
-        console.error(
-          "Unable to retrieve five-day Market Score history:",
-          priorScoresError,
-        );
-      } else {
-        const priorScores = (priorScoreRows ?? [])
-          .map((row) => ({
-            tradingDate: String(row.trading_date),
-            score: row.market_score == null ? NaN : Number(row.market_score),
-          }))
-          .filter((row) => Number.isFinite(row.score));
-        const rollingScores = [
+        if (error) throw error;
+
+        const finalizedScores = (priorScoreRows ?? []).map(row => ({
+          tradingDate: String(row.trading_date),
+          score: row.market_score == null ? null : Number(row.market_score),
+        }));
+        finalizedWindow = rollingScoreWindow(finalizedScores, session.completedDate);
+        provisionalWindow = rollingScoreWindow([
           { tradingDate: currentTradingDate, score },
-          ...priorScores,
-        ].slice(0, 5);
-
-        const rolling = rollingScoreWindow(rollingScores);
-        fiveDayAverageSampleSize = rolling.sampleSize;
-        fiveDayAverageDates = rolling.dates;
-        fiveDayAverage = rolling.average;
+          ...finalizedScores.filter(row => row.tradingDate < currentTradingDate),
+        ], currentTradingDate);
+      } catch (error) {
+        console.error("Unable to retrieve five-day Market Score history:", error);
       }
-    } catch (priorScoresError) {
-      console.error(
-        "Unexpected five-day Market Score history error:",
-        priorScoresError,
-      );
     }
 
     const captureTime = new Date();
@@ -1629,12 +1616,13 @@ broad_sectors_total:
         previousLabel,
         scoreChange,
         scoreTrend,
-        provisionalFiveDayAverage: fiveDayAverage,
-        provisionalFiveDayAverageSampleSize: fiveDayAverageSampleSize,
-        provisionalFiveDayAverageDates: fiveDayAverageDates,
-        fiveDayAverage: null,
-        fiveDayAverageSampleSize: 0,
-        fiveDayAverageDates: [],
+        provisionalFiveDayAverage: provisionalWindow.average,
+        provisionalFiveDayAverageSampleSize: provisionalWindow.sampleSize,
+        provisionalFiveDayAverageDates: provisionalWindow.dates,
+        fiveDayAverage: finalizedWindow.average,
+        fiveDayAverageSampleSize: finalizedWindow.sampleSize,
+        fiveDayAverageDates: finalizedWindow.dates,
+        fiveDayAverageMissingDate: finalizedWindow.missingDate,
         comparison: {
           currentScore: score,
           currentTradingDate,

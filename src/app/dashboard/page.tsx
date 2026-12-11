@@ -53,6 +53,7 @@ type MarketScoreResponse = {
   fiveDayAverage: number | null;
   fiveDayAverageSampleSize: number;
   fiveDayAverageDates: string[];
+  fiveDayAverageMissingDate?: string | null;
   components: {
     trend: MarketScoreComponent;
     momentum: MarketScoreComponent;
