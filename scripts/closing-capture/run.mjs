@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {planCapture, executeCapture, createCaptureTransport} from './core.mjs';
+import {planCapture, planVerification, executeCapture, createCaptureTransport} from './core.mjs';
 const mode = process.argv[2] ?? 'plan';
 if (!['plan','verify','capture'].includes(mode)) throw Error('Use plan, verify or capture.');
-const plan = planCapture();
+const plan = mode === 'verify' ? planVerification() : planCapture();
 if (mode === 'plan') {
   console.log(JSON.stringify(plan));
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `phase=${plan.phase}\n`);
@@ -25,7 +25,24 @@ else {
     const {supabaseAdmin:db} = await import('../../src/lib/supabase.ts');
     async function readPair(date) {
       const [s,b] = await Promise.all(['market_score_history','market_breadth_history'].map(table=>db.from(table).select('*').eq('trading_date',date).limit(1)));
-      if (s.error || b.error) throw Error('Closing history read failed.');
+      if (s.error || b.error) {
+        for (const [table, response] of [
+          ['market_score_history', s],
+          ['market_breadth_history', b]
+        ]) {
+          if (!response.error) continue;
+          const code = String(response.error.code ?? '');
+          const diagnostic = {
+            kind: 'database-read-error',
+            table,
+            status: Number(response.status) || 0,
+            code: /^[A-Z0-9_]{1,30}$/.test(code) ? code : 'UNKNOWN'
+          };
+          evidence.push(diagnostic);
+          console.error(JSON.stringify(diagnostic));
+        }
+        throw Error('Closing history read failed.');
+      }
       const pair = {score:s.data?.[0] ?? null, breadth:b.data?.[0] ?? null};
       evidence.push({kind:'stored-pair',date,receivedAt:new Date().toISOString(),...pair});
       return pair;
@@ -44,7 +61,19 @@ else {
       score:()=>call('../../src/app/api/market-score/route.ts'),
       report:entry=>console.log(JSON.stringify(entry))});
     console.log(JSON.stringify(result));
-  } catch {
+  } catch (error) {
+    const name = String(error?.name ?? 'Error');
+    const code = String(error?.code ?? 'UNKNOWN');
+    const diagnostic = {
+      kind: 'runner-error',
+      name: /^[A-Za-z0-9_]{1,50}$/.test(name) ? name : 'Error',
+      code: /^[A-Z0-9_]{1,50}$/.test(code) ? code : 'UNKNOWN'
+    };
+    evidence.push(diagnostic);
+    console.error(JSON.stringify(diagnostic));
+    if (!process.env.GITHUB_ACTIONS) {
+      console.error('Local diagnostic:', error?.stack ?? error);
+    }
     result = {status:'failed', date:plan.date, mode};
     console.error('::error::Closing capture/verification failed. Expected finalized score and matching closing breadth are missing or invalid. Review restricted evidence; do not backfill automatically.');
     process.exitCode = 1;

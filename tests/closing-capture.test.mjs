@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {planCapture, closeInstant, finalPairProblem, executeCapture, createCaptureTransport} from '../scripts/closing-capture/core.mjs';
+import {planCapture, planVerification, closeInstant, finalPairProblem, executeCapture, createCaptureTransport} from '../scripts/closing-capture/core.mjs';
 const date='2026-11-18', instant='2026-11-18T21:17:00Z';
 const clock=()=>new Date(instant);
 function pair() {
@@ -101,4 +101,42 @@ test('real Supabase builders pass conditional market writes through the closing 
  await writeBreadthSnapshot(db,pair().breadth,closeInstant(date).toISOString());
  assert.deepEqual(requests.map(r=>r.method),['PATCH','POST','PATCH','POST']);
  assert.ok(requests.every(r=>r.url.includes('market_score_history')||r.url.includes('market_breadth_history')));
+});
+
+test('manual verification selects the latest completed trading session',()=>{
+  const cases = [
+    ['2026-12-14T12:00:00Z','2026-12-11'],
+    ['2026-12-14T15:00:00Z','2026-12-11'],
+    ['2026-12-14T20:59:00Z','2026-12-11'],
+    ['2026-12-14T21:00:00Z','2026-12-14'],
+    ['2026-12-14T22:00:00Z','2026-12-14'],
+    ['2026-12-12T15:00:00Z','2026-12-11'],
+    ['2026-12-13T15:00:00Z','2026-12-11'],
+    ['2026-11-26T18:00:00Z','2026-11-25'],
+    ['2026-11-27T18:01:00Z','2026-11-27']
+  ];
+
+  for (const [instant, expected] of cases) {
+    assert.deepEqual(
+      planVerification(new Date(instant)),
+      {phase:'verify',date:expected}
+    );
+  }
+});
+
+test('manual verification during market hours reads but never writes',async()=>{
+  const reads=[];
+  const result=await executeCapture({
+    mode:'verify',
+    now:()=>new Date('2026-11-19T15:00:00Z'),
+    readPair:async date=>{
+      reads.push(date);
+      return pair();
+    },
+    breadth:async()=>assert.fail('Verification must not calculate breadth'),
+    score:async()=>assert.fail('Verification must not calculate score')
+  });
+
+  assert.equal(result.status,'already-final');
+  assert.deepEqual(reads,['2026-11-18']);
 });
