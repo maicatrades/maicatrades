@@ -17,6 +17,16 @@ export function planCapture(now = new Date()) {
   if (elapsed < 10) return {phase:'skip', date:session.tradingDate};
   return {phase:elapsed < 100 ? 'capture' : 'verify', date:session.tradingDate};
 }
+export function planVerification(now = new Date()) {
+  planCapture(now);
+  const session = marketSession(now);
+  const date = session.completedDate;
+  if (!date || !isTradingDate(date)) {
+    throw Error('No completed trading session.');
+  }
+  return {phase:'verify', date};
+}
+
 export function finalPairProblem(score, breadth, date, now = new Date()) {
   const close = closeInstant(date).valueOf();
   if (!score || score.trading_date !== date || score.snapshot_status !== 'final') return 'Missing finalized score';
@@ -35,7 +45,7 @@ export function finalPairProblem(score, breadth, date, now = new Date()) {
 export async function executeCapture({mode, now = () => new Date(), enabled = false, preview = false, readPair, breadth, score, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), report = () => {}}) {
   if (!['capture','verify'].includes(mode)) throw Error('Invalid execution mode.');
   if (mode === 'capture' && (!enabled || preview)) throw Error('Capture requires explicit enablement and preview must be off.');
-  const plan = planCapture(now());
+  const plan = mode === 'verify' ? planVerification(now()) : planCapture(now());
   if (plan.phase === 'skip') return {status:'skipped', ...plan};
   if (mode === 'capture' && plan.phase !== 'capture') throw Error('Outside the closing capture window; use verify.');
   const date = plan.date;
@@ -53,7 +63,10 @@ export async function executeCapture({mode, now = () => new Date(), enabled = fa
       const pair = await readPair(date);
       problem = finalPairProblem(pair.score, pair.breadth, date, now());
       if (!problem) return {status:attempt === 1 ? 'already-final' : 'verified', date, attempts:attempt};
-      if (mode === 'verify') break;
+      if (mode === 'verify') {
+        report({attempt, date, problem});
+        break;
+      }
       // An existing final is never recomputed or replaced to make this check pass.
       if (pair.score?.snapshot_status === 'final') {stage = 'existing-final-provenance'; throw Error('Existing final needs provenance review.');}
       stage = 'breadth-calculation';

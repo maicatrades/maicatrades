@@ -42,7 +42,7 @@ jobs:
           node-version: '24'
       # Deliberately isolated: do not resolve/upgrade OpenNext or the app lockfile.
       - name: Install pinned calculation runtime
-        run: npm install --prefix "$RUNNER_TEMP/dashboard-runtime" --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @supabase/supabase-js@2.111.0 next@16.2.10 react@19.2.4 react-dom@19.2.4
+        run: npm install --prefix "$RUNNER_TEMP/dashboard-runtime" --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @supabase/supabase-js@2.116.0 next@16.2.10 react@19.2.4 react-dom@19.2.4
       - name: Fixture tests (no production credentials)
         env:
           CLOSING_CAPTURE_NODE_MODULES: ${{ runner.temp }}/dashboard-runtime/node_modules
@@ -62,10 +62,10 @@ jobs:
         id: plan
         run: node --import ./scripts/closing-capture/register.mjs scripts/closing-capture/run.mjs plan
       - name: Install pinned calculation runtime
-        if: steps.plan.outputs.phase != 'skip'
-        run: npm install --prefix "$RUNNER_TEMP/dashboard-runtime" --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @supabase/supabase-js@2.111.0 next@16.2.10 react@19.2.4 react-dom@19.2.4
+        if: steps.plan.outputs.phase != 'skip' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'verify')
+        run: npm install --prefix "$RUNNER_TEMP/dashboard-runtime" --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @supabase/supabase-js@2.116.0 next@16.2.10 react@19.2.4 react-dom@19.2.4
       - name: Capture or verify the completed session
-        if: steps.plan.outputs.phase != 'skip'
+        if: steps.plan.outputs.phase != 'skip' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'verify')
         env:
           REQUESTED_MODE: ${{ inputs.mode }}
           PLANNED_MODE: ${{ steps.plan.outputs.phase }}
@@ -77,6 +77,12 @@ jobs:
           mode="$PLANNED_MODE"
           if [ -n "$REQUESTED_MODE" ]; then mode="$REQUESTED_MODE"; fi
           node --import ./scripts/closing-capture/register.mjs scripts/closing-capture/run.mjs "$mode"
+      - name: Report skipped session
+        if: steps.plan.outputs.phase == 'skip' && !(github.event_name == 'workflow_dispatch' && inputs.mode == 'verify')
+        run: |
+          echo "::notice::Outside the closing capture window. No closing score was captured."
+          echo "### Closing capture skipped" >> "$GITHUB_STEP_SUMMARY"
+          echo "No closing capture or verification was performed." >> "$GITHUB_STEP_SUMMARY"
       - name: Retain calculation inputs and verification receipt
         if: always()
         uses: actions/upload-artifact@v4
