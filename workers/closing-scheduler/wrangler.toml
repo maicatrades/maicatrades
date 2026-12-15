@@ -6,7 +6,7 @@ workers_dev = false
 preview_urls = false
 
 [vars]
-SCHEDULER_MODE = "off"
+SCHEDULER_MODE = "capture"
 
 [triggers]
 crons = ["12,42 17-23 * * 1-5", "12 12 * * 1-5"]
