@@ -687,6 +687,7 @@ async function getLastTradeResult() {
 async function updateWeeklyOutcome(
   weeklyTrade: WeeklyTradeRow,
   series: MarketSeries,
+  isCarryover = false,
 ) {
   if (
     ["TARGET_HIT", "STOPPED_OUT", "EXPIRED", "NEEDS_REVIEW"].includes(
@@ -787,8 +788,26 @@ async function updateWeeklyOutcome(
     }
   }
 
+  if (isCarryover && (
+    !Number.isFinite(lockedAtMs) ||
+    !series.rows.some((row) => row.timestamp * 1000 <= lockedAtMs) ||
+    relevantRows.length === 0 ||
+    (weeklyTrade.status === "ACTIVE" && (
+      !weeklyTrade.entry_triggered_at ||
+      !entryTriggeredAt ||
+      Date.parse(weeklyTrade.entry_triggered_at) !== Date.parse(entryTriggeredAt)
+    ))
+  )) {
+    // Missing or revised history must not rewrite a previously confirmed entry.
+    console.warn("Skipping carried Trade Idea: historical replay could not be verified", {
+      symbol: weeklyTrade.symbol,
+      weekKey: weeklyTrade.week_key,
+    });
+    return weeklyTrade;
+  }
+
   const now = new Date().toISOString();
-  const { data, error } = await supabaseAdmin
+  let update = supabaseAdmin
     .from("trade_ideas_weekly")
     .update({
       status,
@@ -801,22 +820,79 @@ async function updateWeeklyOutcome(
       last_checked_at: now,
       updated_at: now,
     })
-    .eq("id", weeklyTrade.id)
-    .select("*")
-    .single();
+    .eq("id", weeklyTrade.id);
 
+  if (isCarryover) {
+    // Another request may have resolved this same row while quotes were loading.
+    update = update.eq("status", weeklyTrade.status);
+    update = weeklyTrade.last_checked_at === null
+      ? update.is("last_checked_at", null)
+      : update.eq("last_checked_at", weeklyTrade.last_checked_at);
+  }
+
+  const selected = update.select("*");
+  const { data, error } = await (isCarryover ? selected.maybeSingle() : selected.single());
   if (error) {
     throw new Error(`Unable to update weekly Trade Idea: ${error.message}`);
   }
 
-  return data as WeeklyTradeRow;
+  return (data as WeeklyTradeRow | null) ?? weeklyTrade;
 }
 
-async function refreshPreviousWeeklyTrade(weekKey: string) {
+async function refreshOlderOpenTradeIdeas(
+  beforeWeek: string,
+  availableSeries: ReadonlyMap<string, MarketSeries>,
+) {
+  const pageSize = 32;
+  const concurrency = 4;
+  let cursor = beforeWeek;
+
+  // The journal stores one locked idea per week. Use the week key as a cursor,
+  // not an offset: completed rows drop out of this query during the sweep.
+  while (true) {
+    const { data, error } = await supabaseAdmin
+      .from("trade_ideas_weekly")
+      .select("*")
+      .lt("week_key", cursor)
+      .in("status", ["WAITING_FOR_ENTRY", "ACTIVE"])
+      .order("week_key", { ascending: false })
+      .limit(pageSize);
+
+    if (error) throw new Error(`Unable to load carried Trade Ideas: ${error.message}`);
+    const rows = (data ?? []) as WeeklyTradeRow[];
+
+    for (let index = 0; index < rows.length; index += concurrency) {
+      await Promise.all(rows.slice(index, index + concurrency).map(async (row) => {
+        try {
+          const series = availableSeries.get(row.symbol) ?? await loadMarketSeries(row.symbol);
+          await updateWeeklyOutcome(row, series, true);
+        } catch (error) {
+          console.error("Unable to refresh carried Trade Idea:", row.symbol, row.week_key, error);
+        }
+      }));
+    }
+
+    if (rows.length < pageSize) break;
+    cursor = rows[rows.length - 1].week_key;
+  }
+}
+
+async function refreshPreviousWeeklyTrade(
+  weekKey: string,
+  availableSeries: ReadonlyMap<string, MarketSeries>,
+) {
   const previous = await getPreviousWeeklyTrade(weekKey);
 
   if (!previous) {
     return null;
+  }
+
+  // Keep the previous idea card as-is. Older unresolved rows are tracked
+  // separately, even when they won't appear in the card or a recent list.
+  try {
+    await refreshOlderOpenTradeIdeas(previous.week_key, availableSeries);
+  } catch (error) {
+    console.error("Unable to refresh older open Trade Ideas:", error);
   }
 
   let updated = previous;
@@ -878,7 +954,7 @@ async function refreshPreviousWeeklyTrade(weekKey: string) {
   }
 
   if (updated.status === "WAITING_FOR_ENTRY" || updated.status === "ACTIVE") {
-    series = await loadMarketSeries(updated.symbol);
+    series = availableSeries.get(updated.symbol) ?? await loadMarketSeries(updated.symbol);
     updated = await updateWeeklyOutcome(updated, series);
   }
 
@@ -2074,7 +2150,10 @@ export async function GET() {
         upgradedWeeklyTrade,
         lockedSeries,
       );
-      const previousWeekly = await refreshPreviousWeeklyTrade(weekKey);
+      const previousWeekly = await refreshPreviousWeeklyTrade(
+        weekKey,
+        new Map([[existingWeeklyTrade.symbol, lockedSeries]]),
+      );
       const lockedSnapshot = updatedWeeklyTrade.idea_snapshot;
       const liveIdea: TradeIdea = {
         ...lockedSnapshot,
@@ -2199,7 +2278,7 @@ export async function GET() {
       );
     }
 
-    const previousWeekly = await refreshPreviousWeeklyTrade(weekKey);
+    const previousWeekly = await refreshPreviousWeeklyTrade(weekKey, map);
 
     return NextResponse.json({
       success: true,

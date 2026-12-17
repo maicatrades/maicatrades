@@ -1,6 +1,6 @@
 "use client";
 
-import LastTradeIdeaResult, { type TradeIdeaResult } from "@/app/components/LastTradeIdeaResult";
+import TradeIdeaHistory from "@/app/components/TradeIdeaHistory";
 
 import Link from "next/link";
 import {
@@ -110,7 +110,6 @@ type TradeIdea = {
 };
 
 type TradeIdeaResponse = {
-  lastTradeResult?: TradeIdeaResult | null;
   success: boolean;
   hasQualifiedSetup?: boolean;
   idea?: TradeIdea;
@@ -553,28 +552,31 @@ function ErrorState({
   message: string;
 }) {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#050b11] px-5 text-white">
-      <div className="max-w-md rounded-2xl border border-red-500/20 bg-[#09131d] p-8 text-center">
-        <AlertCircle
-          size={34}
-          className="mx-auto text-red-400"
-        />
+    <main className="min-h-screen bg-[#050b11] px-5 py-8 text-white">
+      <div className="mx-auto max-w-6xl">
+        <div className="mx-auto max-w-md rounded-2xl border border-red-500/20 bg-[#09131d] p-8 text-center">
+          <AlertCircle
+            size={34}
+            className="mx-auto text-red-400"
+          />
 
-        <h1 className="mt-4 text-xl font-bold">
-          Trade idea is unavailable
-        </h1>
+          <h1 className="mt-4 text-xl font-bold">
+            Trade idea is unavailable
+          </h1>
 
-        <p className="mt-3 text-sm leading-6 text-slate-400">
-          {message}
-        </p>
+          <p className="mt-3 text-sm leading-6 text-slate-400">
+            {message}
+          </p>
 
-        <Link
-          href="/dashboard"
-          className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-blue-400"
-        >
-          <ArrowLeft size={16} />
-          Back to Dashboard
-        </Link>
+          <Link
+            href="/dashboard"
+            className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-blue-400"
+          >
+            <ArrowLeft size={16} />
+            Back to Dashboard
+          </Link>
+        </div>
+        <TradeIdeaHistory />
       </div>
     </main>
   );
@@ -697,11 +699,6 @@ export default function TradeIdeaPage() {
     weekly?.status === "TARGET_HIT" ||
     weekly?.status === "STOPPED_OUT" ||
     weekly?.status === "EXPIRED";
-  const result = data.lastTradeResult;
-  const lastTradeResult = result?.symbol === idea.symbol &&
-    result.closedAt === (weekly?.targetHitAt ?? weekly?.stoppedOutAt)
-    ? null
-    : result;
   const previousOpenTrade =
     data.previousWeekly && isOpenWeeklyStatus(data.previousWeekly.status)
       ? data.previousWeekly
@@ -731,9 +728,6 @@ export default function TradeIdeaPage() {
               {formatTime(data.updatedAt)}
             </p>
           </div>
-
-          {previousOpenTrade && <PreviousOpenTrade trade={previousOpenTrade} />}
-          <LastTradeIdeaResult result={lastTradeResult} />
 
           <section className="rounded-2xl border border-amber-500/25 bg-gradient-to-br from-amber-500/[0.08] to-[#071019] p-6 shadow-[0_20px_50px_rgba(0,0,0,0.25)] sm:p-8">
             <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
@@ -781,6 +775,9 @@ export default function TradeIdeaPage() {
               </button>
             </div>
           </section>
+
+          <TradeIdeaHistory refreshedAt={data.updatedAt} />
+          {previousOpenTrade && <PreviousOpenTrade trade={previousOpenTrade} />}
 
           <section className="mt-6 rounded-2xl border border-slate-800 bg-[#09131d]">
             <div className="border-b border-slate-800 px-5 py-5 sm:px-6">
@@ -1089,9 +1086,6 @@ export default function TradeIdeaPage() {
           </p>
         </div>
 
-        {previousOpenTrade && <PreviousOpenTrade trade={previousOpenTrade} />}
-        <LastTradeIdeaResult result={lastTradeResult} />
-
         {currentTradeClosed && (
           <section className="mb-6 rounded-2xl border border-red-500/25 bg-red-500/[0.06] p-5 sm:p-6">
             <div className="flex items-start gap-3">
@@ -1213,6 +1207,9 @@ export default function TradeIdeaPage() {
             </div>
           </section>
         )}
+
+        <TradeIdeaHistory refreshedAt={data.updatedAt} />
+        {previousOpenTrade && <PreviousOpenTrade trade={previousOpenTrade} />}
 
         <section className="mb-6 grid gap-6 lg:grid-cols-[1fr_340px]">
           <div className="overflow-hidden rounded-2xl border border-slate-800 bg-[#09131d]">
