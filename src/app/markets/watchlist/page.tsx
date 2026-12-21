@@ -26,6 +26,7 @@ type WatchlistStock = {
   note: string;
   quoteTime?: number;
   previousClose?: number;
+  previousSessionClose?: number;
   sma20?: number | null;
   sma160?: number | null;
   sma20SlopePercent?: number;
@@ -51,7 +52,7 @@ function formatPrice(price: number) {
 function indicatorDetails(stock: WatchlistStock) {
   const fmt = (v: number | null | undefined) => typeof v === "number" && Number.isFinite(v) ? formatPrice(v) : "—";
   const slope = (v?: number) => typeof v === "number" && Number.isFinite(v) ? `${v > 0 ? "+" : ""}${v.toFixed(2)}%` : "—";
-  return `20-day SMA ${fmt(stock.sma20)} (5-session slope ${slope(stock.sma20SlopePercent)}) · 160-day SMA ${fmt(stock.sma160)} (10-session slope ${slope(stock.sma160SlopePercent)}) · Prior close ${fmt(stock.previousClose)}`;
+  return `20-day SMA ${fmt(stock.sma20)} (5-session slope ${slope(stock.sma20SlopePercent)}) · 160-day SMA ${fmt(stock.sma160)} (10-session slope ${slope(stock.sma160SlopePercent)}) · ${stock.previousSessionClose !== undefined && stock.previousSessionClose !== stock.previousClose ? `Prior daily close ${fmt(stock.previousSessionClose)} · Session reference ${fmt(stock.previousClose)}` : `Prior close ${fmt(stock.previousClose)}`}`;
 }
 
 function formatUpdatedAt(value?: string) {
