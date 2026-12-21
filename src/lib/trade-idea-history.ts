@@ -9,6 +9,7 @@ export type StoredTradeIdeaOutcome = {
   entry_triggered_at: string | null;
   target_hit_at: string | null;
   stopped_out_at: string | null;
+  outcome_note?: string | null;
 };
 
 export type TradeIdeaHistoryStatus =
@@ -16,7 +17,8 @@ export type TradeIdeaHistoryStatus =
   | "Open"
   | "Target hit"
   | "Stopped out"
-  | "Expired"
+  | "Expired before entry"
+  | "Invalidated before entry"
   | "Needs review";
 
 export type TradeIdeaHistoryRow = {
@@ -34,6 +36,20 @@ export type TradeIdeaHistory = {
   open: number;
   winRate: number | null;
 };
+
+// EXPIRED is also used for pre-entry invalidation in existing saved records.
+// Only return a label implying no entry when there is no conflicting evidence.
+export function expiredIdeaLabel(
+  entryTriggeredAt?: string | null,
+  outcomeNote?: string | null,
+  targetHitAt?: string | null,
+  stoppedOutAt?: string | null,
+): "Expired before entry" | "Invalidated before entry" | "Needs review" {
+  if (entryTriggeredAt || targetHitAt || stoppedOutAt) return "Needs review";
+  return /invalidat/i.test(outcomeNote ?? "")
+    ? "Invalidated before entry"
+    : "Expired before entry";
+}
 
 function historyStatus(row: StoredTradeIdeaOutcome): TradeIdeaHistoryStatus {
   const lock = Date.parse(row.locked_at);
@@ -57,7 +73,7 @@ function historyStatus(row: StoredTradeIdeaOutcome): TradeIdeaHistoryStatus {
       return !row.entry_triggered_at && !row.target_hit_at && !row.stopped_out_at
         ? "Waiting for entry" : "Needs review";
     case "EXPIRED":
-      return "Expired";
+      return expiredIdeaLabel(row.entry_triggered_at, row.outcome_note, row.target_hit_at, row.stopped_out_at);
     default:
       return "Needs review";
   }
