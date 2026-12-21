@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { regularSessionSeries } from "@/lib/regular-session-quote";
 
 export const revalidate = 900;
 
@@ -45,6 +46,7 @@ type YahooChartMeta = {
   regularMarketDayLow?: number;
   regularMarketVolume?: number;
   previousClose?: number;
+  regularMarketChangePercent?: number;
   chartPreviousClose?: number;
   marketState?: string;
   exchangeTimezoneName?: string;
@@ -75,8 +77,11 @@ type BenchmarkResult = {
   name: string;
   status: Status;
   price: number;
-  quoteTime: number | null;
+  quoteTime: number;
+  sessionDate: string;
   previousClose: number;
+  previousSessionClose: number;
+  previousCloseSource: "yahoo-session-reference" | "daily-close";
   change: number;
   changePercent: number;
   positive: boolean;
@@ -279,91 +284,6 @@ async function fetchYahooChart(
   }
 }
 
-function getValidCloses(
-  result: YahooChartResult | undefined,
-) {
-  return (
-    result?.indicators?.quote?.[0]?.close?.filter(
-      (value): value is number =>
-        isValidNumber(value) && value > 0,
-    ) ?? []
-  );
-}
-
-function getLivePrice(
-  intradayResult: YahooChartResult | undefined,
-  intradayCloses: number[],
-) {
-  const regularMarketPrice =
-    intradayResult?.meta?.regularMarketPrice;
-
-  if (
-    isValidNumber(regularMarketPrice) &&
-    regularMarketPrice > 0
-  ) {
-    return regularMarketPrice;
-  }
-
-  const latestIntradayClose =
-    intradayCloses[intradayCloses.length - 1];
-
-  if (
-    isValidNumber(latestIntradayClose) &&
-    latestIntradayClose > 0
-  ) {
-    return latestIntradayClose;
-  }
-
-  return null;
-}
-
-function getPreviousClose(
-  intradayResult: YahooChartResult | undefined,
-  dailyCloses: number[],
-) {
-  /*
-   * Yahoo's `previousClose` represents the immediately preceding completed
-   * regular trading session. This must be preferred for a true daily change.
-   *
-   * `chartPreviousClose` can reflect the starting reference point of the
-   * requested multi-day chart range, which can accidentally produce a
-   * multi-session percentage change when using a 5-day intraday request.
-   */
-  const previousClose =
-    intradayResult?.meta?.previousClose;
-
-  if (
-    isValidNumber(previousClose) &&
-    previousClose > 0
-  ) {
-    return previousClose;
-  }
-
-  if (dailyCloses.length >= 2) {
-    const fallbackPreviousClose =
-      dailyCloses[dailyCloses.length - 2];
-
-    if (
-      isValidNumber(fallbackPreviousClose) &&
-      fallbackPreviousClose > 0
-    ) {
-      return fallbackPreviousClose;
-    }
-  }
-
-  const chartPreviousClose =
-    intradayResult?.meta?.chartPreviousClose;
-
-  if (
-    isValidNumber(chartPreviousClose) &&
-    chartPreviousClose > 0
-  ) {
-    return chartPreviousClose;
-  }
-
-  return null;
-}
-
 function getTrendDescription({
   price,
   ema20,
@@ -387,10 +307,6 @@ function getTrendDescription({
 
   if (price > ema20 && ema20 <= ema50) {
     return "Improving above the 20 EMA";
-  }
-
-  if (price < ema20 && price > ema50) {
-    return "Weakening but still above the 50 EMA";
   }
 
   if (price < ema20 && price < ema50) {
@@ -580,14 +496,14 @@ function getCombinedMarketDescription({
     bullishTrend &&
     changePercent <= -1
   ) {
-    return "Bullish longer-term trend with strong selling pressure today";
+    return "Bullish 20/50 EMA trend with strong selling pressure today";
   }
 
   if (
     bullishTrend &&
     changePercent <= -0.35
   ) {
-    return "Bullish longer-term trend, but selling pressure is present today";
+    return "Bullish 20/50 EMA trend, but selling pressure is present today";
   }
 
   if (
@@ -662,59 +578,12 @@ async function fetchBenchmark(
   const intradayResult =
     intradayData.chart?.result?.[0];
 
-  const dailyCloses =
-    getValidCloses(dailyResult);
-
-  const intradayCloses =
-    getValidCloses(intradayResult);
-
-  if (dailyCloses.length < 50) {
-    throw new Error(
-      `Not enough daily historical data was returned for ${benchmark.symbol}`,
-    );
-  }
-
-  const price =
-    getLivePrice(
-      intradayResult,
-      intradayCloses,
-    );
-
-  const previousClose =
-    getPreviousClose(
-      intradayResult,
-      dailyCloses,
-    );
-
-  if (
-    price === null ||
-    previousClose === null ||
-    price <= 0 ||
-    previousClose <= 0
-  ) {
-    throw new Error(
-      `Invalid live quote data was returned for ${benchmark.symbol}`,
-    );
-  }
-
+  const { price, previousClose, previousSessionClose, previousCloseSource, quoteTime, sessionDate, closes: indicatorCloses } = regularSessionSeries(
+    dailyResult, intradayResult, new Date(),
+    { minimumSessions: 50, closeGraceMinutes: benchmark.type === "volatility" ? 15 : 0, volatilityIndex: benchmark.type === "volatility" },
+  );
   const change = price - previousClose;
-
-  const changePercent =
-    (change / previousClose) * 100;
-
-  /*
-   * Append the current live price to the historical series so the
-   * moving averages and RSI better reflect current conditions.
-   */
-  const indicatorCloses = [...dailyCloses];
-
-  if (indicatorCloses.length > 0) {
-    indicatorCloses[
-      indicatorCloses.length - 1
-    ] = price;
-  } else {
-    indicatorCloses.push(price);
-  }
+  const changePercent = (change / previousClose) * 100;
 
   const ema20 =
     calculateEma(indicatorCloses, 20);
@@ -782,8 +651,11 @@ async function fetchBenchmark(
     status,
 
     price: round(price),
-    quoteTime: intradayResult?.meta?.regularMarketTime ?? null,
+    quoteTime,
+    sessionDate,
     previousClose: round(previousClose),
+    previousSessionClose: round(previousSessionClose),
+    previousCloseSource,
     change: round(change),
     changePercent: round(changePercent),
 
@@ -974,7 +846,7 @@ export async function GET() {
 
       methodology: {
         currentSession:
-          "Five-minute Yahoo Finance market data used for current price and daily percentage change",
+          "Latest valid regular-session Yahoo quote compared with the verified provider session reference (or date-matched previous daily close); aligned by Eastern trading date",
 
         trend:
           "Price relationship to the 20-day and 50-day exponential moving averages",
@@ -983,7 +855,7 @@ export async function GET() {
           "14-period relative strength index calculated from daily price history",
 
         volatility:
-          "VIX level, current daily movement, and relationship to its 20-day EMA",
+          "VIX level, current daily movement, and relationship to its 20-day EMA; retains valid provider volatility-index observations on equity-market holidays",
 
         updateFrequency:
           "Approximately every 15 minutes",

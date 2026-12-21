@@ -22,6 +22,7 @@ import MarketHero from "../components/MarketHero";
 import PremarketIntelligence from "../components/PremarketIntelligence";
 import Footer from "../components/Footer";
 import { fetchDashboardJson } from "@/lib/dashboard-api";
+import { normalizeWatchlistStatus, type WatchlistDisplayStatus } from "@/lib/watchlist-status";
 
 type MarketScoreComponent = {
   score: number;
@@ -134,12 +135,7 @@ type EconomicCalendarResponse = {
   error?: string;
 };
 
-type DashboardWatchlistStatus =
-  | "Bullish"
-  | "Extended"
-  | "Neutral"
-  | "Watch"
-  | "Weak";
+type DashboardWatchlistStatus = WatchlistDisplayStatus;
 
 type DashboardWatchlistItem = {
   symbol: string;
@@ -147,6 +143,7 @@ type DashboardWatchlistItem = {
   change: string;
   status: DashboardWatchlistStatus;
   note?: string;
+  quoteTime?: number;
 };
 
 type ApiWatchlistItem = {
@@ -156,6 +153,7 @@ type ApiWatchlistItem = {
   changePercent?: number | string;
   status?: string;
   note?: string;
+  quoteTime?: number;
 };
 
 type WatchlistResponse = {
@@ -164,6 +162,7 @@ type WatchlistResponse = {
   watchlist?: ApiWatchlistItem[];
   stocks?: ApiWatchlistItem[];
   data?: ApiWatchlistItem[];
+  coverage?: { failedSymbols?: string[]; partialData?: boolean };
   error?: string;
 };
 
@@ -207,7 +206,7 @@ function formatWatchlistChange(
   const text = String(value ?? "").trim();
 
   if (!text) {
-    return "0.00%";
+    return "—";
   }
 
   const numericValue = Number.parseFloat(
@@ -220,34 +219,6 @@ function formatWatchlistChange(
 
   const prefix = numericValue > 0 ? "+" : "";
   return `${prefix}${numericValue.toFixed(2)}%`;
-}
-
-function normalizeWatchlistStatus(
-  status: string | undefined,
-): DashboardWatchlistStatus {
-  const normalized = status?.trim().toLowerCase();
-
-  switch (normalized) {
-    case "bullish":
-    case "strong":
-    case "constructive":
-      return "Bullish";
-
-    case "extended":
-      return "Extended";
-
-    case "weak":
-      return "Weak";
-
-    case "watch":
-      return "Watch";
-
-    case "neutral":
-      return "Neutral";
-
-    default:
-      return "Watch";
-  }
 }
 
 function getWatchlistRows(
@@ -307,6 +278,7 @@ export default function DashboardPage() {
 
   const [watchlistItems, setWatchlistItems] =
     useState<DashboardWatchlistItem[]>([]);
+  const [watchlistWarning, setWatchlistWarning] = useState<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -544,18 +516,21 @@ export default function DashboardPage() {
               typeof item.note === "string"
                 ? item.note
                 : undefined,
+            quoteTime: typeof item.quoteTime === "number" ? item.quoteTime : undefined,
           }));
 
         if (mounted) {
-          setWatchlistItems(
-            normalizedItems,
-          );
+          setWatchlistItems(normalizedItems);
+          setWatchlistWarning(result.coverage?.partialData
+            ? `Unavailable quotes: ${result.coverage.failedSymbols?.join(", ") || "some watchlist symbols"}.`
+            : null);
         }
       } catch (error) {
         console.error(
           "Watchlist error:",
           error,
         );
+        if (mounted) setWatchlistWarning("Refresh failed. Previously loaded quotes, if any, are shown with their timestamps.");
       }
     }
 
@@ -703,7 +678,7 @@ marketPulseLoading={
               <div className="flex min-w-0 flex-col gap-4">
                 <MarketBreadth />
                 <MovingNow />
-                <Watchlist items={watchlistItems} />
+                <Watchlist items={watchlistItems} warning={watchlistWarning} />
               </div>
             </section>
 
