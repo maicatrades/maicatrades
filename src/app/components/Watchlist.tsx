@@ -3,12 +3,8 @@
 import Link from "next/link";
 import { ArrowRight, ListChecks } from "lucide-react";
 
-type Status =
-  | "Bullish"
-  | "Extended"
-  | "Neutral"
-  | "Watch"
-  | "Weak";
+import { formatEasternQuote } from "@/lib/market-session";
+import { watchlistStatusStyles, type WatchlistDisplayStatus as Status } from "@/lib/watchlist-status";
 
 type WatchlistItem = {
   symbol: string;
@@ -16,10 +12,12 @@ type WatchlistItem = {
   change: string;
   status: Status;
   note?: string;
+  quoteTime?: number;
 };
 
 type WatchlistProps = {
   items: WatchlistItem[];
+  warning?: string | null;
 };
 
 function Card({
@@ -92,35 +90,12 @@ function StatusBadge({
   status: Status;
   note?: string;
 }) {
-  const styles: Record<Status, string> = {
-    Bullish:
-      "border-emerald-500/30 bg-emerald-500/10 text-emerald-400",
-    Extended:
-      "border-orange-500/30 bg-orange-500/10 text-orange-400",
-    Neutral:
-      "border-slate-600 bg-slate-800/70 text-slate-300",
-    Watch:
-      "border-blue-500/30 bg-blue-500/10 text-blue-400",
-    Weak:
-      "border-red-500/30 bg-red-500/10 text-red-400",
-  };
-
-  const dotStyles: Record<Status, string> = {
-    Bullish: "bg-emerald-400",
-    Extended: "bg-orange-400",
-    Neutral: "bg-slate-400",
-    Watch: "bg-blue-400",
-    Weak: "bg-red-400",
-  };
-
   return (
     <span
       title={note}
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${styles[status]}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${watchlistStatusStyles[status]}`}
     >
-      <span
-        className={`h-1.5 w-1.5 rounded-full ${dotStyles[status]}`}
-      />
+      <span className="h-1.5 w-1.5 rounded-full bg-current" />
 
       {status}
     </span>
@@ -129,6 +104,7 @@ function StatusBadge({
 
 export default function Watchlist({
   items,
+  warning,
 }: WatchlistProps) {
   return (
     <Link
@@ -140,8 +116,9 @@ export default function Watchlist({
         <CardTitle icon={ListChecks}>
           My Watchlist
         </CardTitle>
-        <p className="px-4 pt-3 text-xs text-slate-400">Multi-day SMA20/SMA160 setup status. Pulse measures session direction with EMA20/EMA50, so labels can differ.</p>
+        <p className="px-4 pt-3 text-xs text-slate-400">Swing setup: 20/160-day SMAs and momentum. Pulse uses separate session/backdrop conditions.</p>
 
+        {warning && <p role="status" className="px-4 pt-2 text-xs text-amber-300">{warning}</p>}
         <div className="overflow-x-auto p-4">
           {items.length === 0 ? (
             <div className="py-10 text-center text-sm text-slate-500">
@@ -160,11 +137,11 @@ export default function Watchlist({
                   </th>
 
                   <th className="pb-3 font-normal">
-                    % Change
+                    Regular Change
                   </th>
 
                   <th className="pb-3 font-normal">
-                    Setup Status
+                    Swing Setup
                   </th>
                 </tr>
               </thead>
@@ -178,6 +155,7 @@ export default function Watchlist({
                   >
                     <td className="py-3 font-semibold text-white">
                       {stock.symbol}
+                      <p className="mt-1 text-[10px] font-normal text-slate-500">{formatEasternQuote(stock.quoteTime)}</p>
                     </td>
 
                     <td className="py-3 text-slate-300">
@@ -193,6 +171,9 @@ export default function Watchlist({
                         status={stock.status}
                         note={stock.note}
                       />
+                      {stock.status === "Weak" && stock.note && (
+                        <p className="mt-1 max-w-[190px] text-[11px] leading-4 text-slate-400">{stock.note}</p>
+                      )}
                     </td>
                   </tr>
                 ))}
