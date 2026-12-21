@@ -1,4 +1,4 @@
-import { marketSession, previousTradingDate } from "./market-session";
+import { isTradingDate, marketSession, previousTradingDate } from "./market-session";
 
 type ChartResult = {
   timestamp?: number[];
@@ -7,6 +7,8 @@ type ChartResult = {
     regularMarketTime?: number;
     regularMarketDayHigh?: number;
     regularMarketDayLow?: number;
+    previousClose?: number;
+    regularMarketChangePercent?: number;
   };
   indicators?: { quote?: Array<{ close?: Array<number | null>; high?: Array<number | null>; low?: Array<number | null> }> };
 };
@@ -35,7 +37,7 @@ export function regularSessionSeries(
   daily: ChartResult | undefined,
   intraday: ChartResult | undefined,
   now = new Date(),
-  options: { minimumSessions: number; closeGraceMinutes?: number } = { minimumSessions: 50 },
+  options: { minimumSessions: number; closeGraceMinutes?: number; volatilityIndex?: boolean } = { minimumSessions: 50 },
 ) {
   const current = marketSession(now);
   const expectedDate = current.isRegularSession ? current.tradingDate : current.completedDate;
@@ -87,12 +89,32 @@ export function regularSessionSeries(
     byDate.set(date, { date, close, high: positive(high) ? high : null, low: positive(low) ? low : null });
   }
   const priorDate = previousTradingDate(expectedDate);
-  const prior = priorDate ? byDate.get(priorDate) : undefined;
-  if (!prior) throw new Error(`Missing previous regular close for ${expectedDate}`);
+  const equityPrior = priorDate ? byDate.get(priorDate) : undefined;
+  if (!equityPrior) throw new Error(`Missing previous regular close for ${expectedDate}`);
+  // Yahoo can report valid VIX observations on equity-market holidays.
+  // Retain them for VIX indicators (and its preceding observed close).
+  const prior = options.volatilityIndex
+    ? [...byDate.values()].filter(row => row.date < expectedDate).sort((a, b) => b.date.localeCompare(a.date))[0] ?? equityPrior
+    : equityPrior;
 
   const existing = byDate.get(expectedDate);
   const sameSessionMeta = positive(meta?.regularMarketTime) &&
-    sessionDate(meta.regularMarketTime) === expectedDate && meta.regularMarketTime <= quote.time;
+    sessionDate(meta.regularMarketTime) === expectedDate && meta.regularMarketTime <= quote.time &&
+    quote.time - meta.regularMarketTime <= 45 * 60 &&
+    marketSession(new Date(meta.regularMarketTime * 1000)).minutes >= 570 &&
+    marketSession(new Date(meta.regularMarketTime * 1000)).minutes <= quoteSession.closeMinutes + grace;
+  // A provider's session reference can differ from its unadjusted daily
+  // candle. Accept a differing reference only when same-session metadata
+  // independently confirms the reported percentage to rounding tolerance.
+  const verifiedReference = sameSessionMeta && positive(meta?.previousClose) &&
+    (Math.abs(meta.previousClose - prior.close) < 0.005 ||
+      (positive(meta?.regularMarketPrice) &&
+        typeof meta.regularMarketChangePercent === "number" &&
+        Number.isFinite(meta.regularMarketChangePercent) &&
+        Math.abs(((meta.regularMarketPrice - meta.previousClose) / meta.previousClose) * 100 -
+          meta.regularMarketChangePercent) <= 0.05));
+  const previousClose = verifiedReference && positive(meta?.previousClose) ? meta.previousClose : prior.close;
+  const previousCloseSource = verifiedReference ? "yahoo-session-reference" as const : "daily-close" as const;
   const high = sameSessionMeta && positive(meta?.regularMarketDayHigh) ? meta.regularMarketDayHigh : existing?.high ?? null;
   const low = sameSessionMeta && positive(meta?.regularMarketDayLow) ? meta.regularMarketDayLow : existing?.low ?? null;
   byDate.set(expectedDate, {
@@ -101,16 +123,18 @@ export function regularSessionSeries(
     low: low === null ? null : Math.min(low, quote.price),
   });
   const rows = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
-  if (rows.length < options.minimumSessions) throw new Error("Insufficient daily indicator history");
+  const continuityRows = options.volatilityIndex ? rows.filter(row => isTradingDate(row.date)) : rows;
+  if (continuityRows.length < options.minimumSessions) throw new Error("Insufficient daily indicator history");
   // Validate that the required SMA/EMA lookback did not silently skip a
   // trading day. The calendar deliberately fails closed outside its coverage.
   let expected: string | null = expectedDate;
-  for (const row of rows.slice(-options.minimumSessions).reverse()) {
+  for (const row of continuityRows.slice(-options.minimumSessions).reverse()) {
     if (row.date !== expected) throw new Error(`Missing or unexpected daily candle: expected ${expected}`);
     expected = previousTradingDate(row.date);
   }
   return {
     price: quote.price, quoteTime: quote.time, sessionDate: expectedDate,
-    previousClose: prior.close, rows, closes: rows.map(row => row.close),
+    previousClose, previousCloseSource, previousSessionClose: prior.close,
+    rows, closes: rows.map(row => row.close),
   };
 }
