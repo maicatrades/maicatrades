@@ -58,6 +58,7 @@ type MarketPulseResponse = {
   benchmarks?: MarketPulseItem[];
   error?: string;
   updatedAt?: string;
+  coverage?: { partialData?: boolean; failedSymbols?: string[] };
 };
 
 type MarketTickerItem = {
@@ -342,6 +343,7 @@ export default function MarketPulse({
   const [items, setItems] = useState<MarketPulseItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [coverageWarning, setCoverageWarning] = useState<string | null>(null);
   const [premarketItems, setPremarketItems] = useState<
     MarketTickerItem[]
   >([]);
@@ -390,6 +392,7 @@ export default function MarketPulse({
       }
 
       setItems(displayedItems);
+      setCoverageWarning(data.coverage?.partialData ? `Unavailable quotes: ${data.coverage.failedSymbols?.join(", ") || "some benchmarks"}.` : null);
 
       /*
        * Premarket context is intentionally loaded from the isolated ticker
@@ -542,10 +545,11 @@ export default function MarketPulse({
 
         <div className="border-b border-slate-800 px-4 py-2 text-[11px] text-slate-500">
           {contextText}
-          <p className="mt-1">Status combines the backdrop with session direction. A positive session can coexist with a defensive backdrop.</p>
-          <p className="mt-1">Regular session versus previous regular close · Yahoo Finance. Ticker PRE/AH moves use the latest regular close.</p>
+          <p className="mt-1">{marketScore !== null ? "Backdrop status: Market Score + regular-session direction." : "Pulse status: regular-session direction + 20/50-day EMAs."}</p>
+          <p className="mt-1">Regular-session change vs prior close · Yahoo Finance.</p>
         </div>
 
+        {coverageWarning && <p role="status" className="px-4 py-2 text-xs text-amber-300">{coverageWarning}</p>}
         {error && items.length > 0 && <p role="status" className="px-4 py-2 text-xs text-amber-300">Refresh failed. Showing previously loaded quotes; check their timestamps.</p>}
         {premarketContext && (
           <div className="border-b border-sky-500/20 bg-sky-500/[0.06] px-4 py-3">
