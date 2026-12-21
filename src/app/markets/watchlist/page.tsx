@@ -14,7 +14,8 @@ import {
   Star,
 } from "lucide-react";
 
-type Status = "Bullish" | "Neutral" | "Watch" | "Weak";
+import { formatEasternQuote } from "@/lib/market-session";
+import { normalizeWatchlistStatus, watchlistStatusStyles, type WatchlistDisplayStatus as Status } from "@/lib/watchlist-status";
 
 type WatchlistStock = {
   symbol: string;
@@ -23,29 +24,20 @@ type WatchlistStock = {
   change: number;
   status: Status;
   note: string;
+  quoteTime?: number;
+  previousClose?: number;
+  sma20?: number | null;
+  sma160?: number | null;
+  sma20SlopePercent?: number;
+  sma160SlopePercent?: number;
 };
 
 type WatchlistResponse = {
   updated?: string;
   watchlist?: WatchlistStock[];
   error?: string;
+  coverage?: { partialData?: boolean; failedSymbols?: string[] };
 };
-
-function getStatusClasses(status: Status) {
-  if (status === "Bullish") {
-    return "border-emerald-500/20 bg-emerald-500/10 text-emerald-400";
-  }
-
-  if (status === "Neutral") {
-    return "border-amber-500/20 bg-amber-500/10 text-amber-400";
-  }
-
-  if (status === "Watch") {
-    return "border-blue-500/20 bg-blue-500/10 text-blue-400";
-  }
-
-  return "border-red-500/20 bg-red-500/10 text-red-400";
-}
 
 function formatPrice(price: number) {
   return new Intl.NumberFormat("en-US", {
@@ -54,6 +46,12 @@ function formatPrice(price: number) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(price);
+}
+
+function indicatorDetails(stock: WatchlistStock) {
+  const fmt = (v: number | null | undefined) => typeof v === "number" && Number.isFinite(v) ? formatPrice(v) : "—";
+  const slope = (v?: number) => typeof v === "number" && Number.isFinite(v) ? `${v > 0 ? "+" : ""}${v.toFixed(2)}%` : "—";
+  return `20-day SMA ${fmt(stock.sma20)} (5-session slope ${slope(stock.sma20SlopePercent)}) · 160-day SMA ${fmt(stock.sma160)} (10-session slope ${slope(stock.sma160SlopePercent)}) · Prior close ${fmt(stock.previousClose)}`;
 }
 
 function formatUpdatedAt(value?: string) {
@@ -68,6 +66,8 @@ function formatUpdatedAt(value?: string) {
   }
 
   return new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    timeZoneName: "short",
     month: "short",
     day: "numeric",
     hour: "numeric",
@@ -99,6 +99,7 @@ export default function WatchlistPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [coverageWarning, setCoverageWarning] = useState<string | null>(null);
 
   const loadWatchlist = useCallback(async (backgroundRefresh = false) => {
     try {
@@ -120,7 +121,8 @@ export default function WatchlistPage() {
         throw new Error(result.error || "Unable to load the watchlist.");
       }
 
-      setWatchlist(result.watchlist);
+      setWatchlist(result.watchlist.map(stock => ({ ...stock, status: normalizeWatchlistStatus(stock.status) })));
+      setCoverageWarning(result.coverage?.partialData ? `Unavailable quotes: ${result.coverage.failedSymbols?.join(", ") || "some symbols"}.` : null);
       setUpdatedAt(result.updated);
     } catch (requestError) {
       console.error("Watchlist page error:", requestError);
@@ -149,16 +151,14 @@ export default function WatchlistPage() {
     () =>
       watchlist.filter(
         (stock) =>
-          stock.status === "Neutral" ||
-          stock.status === "Watch" ||
-          stock.status === "Weak",
+          stock.status !== "Bullish",
       ).length,
     [watchlist],
   );
 
   const averageChange = useMemo(() => {
     if (watchlist.length === 0) {
-      return 0;
+      return null;
     }
 
     const total = watchlist.reduce((sum, stock) => sum + stock.change, 0);
@@ -190,9 +190,7 @@ export default function WatchlistPage() {
               </h1>
 
               <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400 sm:text-base">
-                Track the stocks currently on the MaicaTrades radar, review
-                their market status, and keep important trading notes in one
-                place.
+                Track swing setups using the 20-day and 160-day SMAs, their slopes and momentum. A positive regular session can coexist with a weak swing setup.
               </p>
             </div>
 
@@ -221,7 +219,7 @@ export default function WatchlistPage() {
               <Star size={17} />
 
               <p className="text-xs font-semibold uppercase tracking-wide">
-                Total Symbols
+                Symbols Returned
               </p>
             </div>
 
@@ -266,7 +264,7 @@ export default function WatchlistPage() {
 
           <div
             className={`rounded-xl border p-5 ${
-              averageChange >= 0
+              averageChange === null ? "border-slate-800 bg-[#09131d]" : averageChange >= 0
                 ? "border-emerald-500/20 bg-emerald-500/5"
                 : "border-red-500/20 bg-red-500/5"
             }`}
@@ -276,7 +274,7 @@ export default function WatchlistPage() {
                 averageChange >= 0 ? "text-emerald-400" : "text-red-400"
               }`}
             >
-              {averageChange >= 0 ? (
+              {averageChange === null ? <BarChart3 size={17} /> : averageChange >= 0 ? (
                 <ArrowUpRight size={17} />
               ) : (
                 <ArrowDownRight size={17} />
@@ -288,8 +286,7 @@ export default function WatchlistPage() {
             </div>
 
             <p className="mt-3 text-3xl font-bold">
-              {averageChange >= 0 ? "+" : ""}
-              {averageChange.toFixed(2)}%
+              {averageChange === null ? "—" : `${averageChange >= 0 ? "+" : ""}${averageChange.toFixed(2)}%`}
             </p>
 
             <p className="mt-1 text-sm text-slate-400">
@@ -301,7 +298,7 @@ export default function WatchlistPage() {
         {error && (
           <section className="mb-6 rounded-xl border border-red-500/20 bg-red-500/5 px-4 py-4">
             <p className="text-sm font-semibold text-red-400">
-              Watchlist data could not be loaded.
+              {watchlist.length > 0 ? "Refresh failed. Showing previously loaded quotes." : "Watchlist data could not be loaded."}
             </p>
 
             <p className="mt-1 text-xs text-slate-400">{error}</p>
@@ -317,6 +314,7 @@ export default function WatchlistPage() {
           </section>
         )}
 
+        {coverageWarning && <p role="status" className="mb-4 text-sm text-amber-300">{coverageWarning}</p>}
         <section className="overflow-hidden rounded-2xl border border-slate-800 bg-[#09131d]">
           <div className="flex flex-col justify-between gap-4 border-b border-slate-800 px-5 py-4 sm:flex-row sm:items-center">
             <div>
@@ -327,13 +325,13 @@ export default function WatchlistPage() {
               </div>
 
               <p className="mt-1 text-sm text-slate-400">
-                Current price, daily movement, status, and trading notes.
+                Regular-session quotes and swing setup status. Market Pulse uses session momentum and shorter EMA trends.
               </p>
             </div>
 
             <div className="flex items-center gap-2 text-xs text-slate-500">
               <Clock3 size={15} className="text-blue-400" />
-              Updated {formatUpdatedAt(updatedAt)}
+              Response updated {formatUpdatedAt(updatedAt)}
             </div>
           </div>
 
@@ -396,9 +394,7 @@ export default function WatchlistPage() {
               </p>
 
               <span
-                className={`rounded-full border px-3 py-1 text-xs font-semibold ${getStatusClasses(
-                  stock.status,
-                )}`}
+                className={`rounded-full border px-3 py-1 text-xs font-semibold ${watchlistStatusStyles[stock.status]}`}
               >
                 {stock.status}
               </span>
@@ -406,6 +402,8 @@ export default function WatchlistPage() {
 
             <p className="mt-4 border-t border-slate-800 pt-4 text-sm leading-6 text-slate-400">
               {stock.note}
+              <span className="mt-2 block text-xs text-slate-500">{indicatorDetails(stock)}</span>
+              <span className="mt-1 block text-xs text-slate-500">{formatEasternQuote(stock.quoteTime)}</span>
             </p>
           </article>
         );
@@ -420,8 +418,8 @@ export default function WatchlistPage() {
             <th className="px-5 py-3 font-medium">Symbol</th>
             <th className="px-5 py-3 font-medium">Company</th>
             <th className="px-5 py-3 font-medium">Price</th>
-            <th className="px-5 py-3 font-medium">Change</th>
-            <th className="px-5 py-3 font-medium">Status</th>
+            <th className="px-5 py-3 font-medium">Regular Change</th>
+            <th className="px-5 py-3 font-medium">Swing Setup</th>
             <th className="px-5 py-3 font-medium">Trading Note</th>
           </tr>
         </thead>
@@ -457,6 +455,7 @@ export default function WatchlistPage() {
 
                 <td className="px-5 py-4 text-sm font-medium text-slate-200">
                   {formatPrice(stock.price)}
+                  <p className="mt-1 text-xs font-normal text-slate-500">{formatEasternQuote(stock.quoteTime)}</p>
                 </td>
 
                 <td className="px-5 py-4">
@@ -476,9 +475,7 @@ export default function WatchlistPage() {
 
                 <td className="px-5 py-4">
                   <span
-                    className={`rounded-full border px-3 py-1 text-xs font-semibold ${getStatusClasses(
-                      stock.status,
-                    )}`}
+                    className={`rounded-full border px-3 py-1 text-xs font-semibold ${watchlistStatusStyles[stock.status]}`}
                   >
                     {stock.status}
                   </span>
@@ -486,6 +483,7 @@ export default function WatchlistPage() {
 
                 <td className="max-w-sm px-5 py-4 text-sm text-slate-400">
                   {stock.note}
+                  <p className="mt-2 text-xs text-slate-500">{indicatorDetails(stock)}</p>
                 </td>
               </tr>
             );
