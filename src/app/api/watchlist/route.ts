@@ -39,7 +39,7 @@ type YahooChartResponse = {
   chart?: {
     result?: Array<{
       timestamp?: number[];
-      meta?: { regularMarketPrice?: number; regularMarketTime?: number; regularMarketDayHigh?: number; regularMarketDayLow?: number };
+      meta?: { regularMarketPrice?: number; regularMarketTime?: number; regularMarketDayHigh?: number; regularMarketDayLow?: number; previousClose?: number; regularMarketChangePercent?: number };
       indicators?: {
         quote?: Array<{
           close?: Array<number | null>;
@@ -60,6 +60,8 @@ type WatchlistResult = {
   company: string;
   price: number;
   previousClose: number;
+  previousSessionClose: number;
+  previousCloseSource: "yahoo-session-reference" | "daily-close";
   quoteTime: number;
   sessionDate: string;
   change: number;
@@ -556,7 +558,7 @@ async function fetchWatchlistStock(
     fetchYahooChart(stock.symbol, "1d", "2y"),
     fetchYahooChart(stock.symbol, "5m", "5d"),
   ]);
-  const { price, previousClose, quoteTime, sessionDate, closes, rows } = regularSessionSeries(
+  const { price, previousClose, previousSessionClose, previousCloseSource, quoteTime, sessionDate, closes, rows } = regularSessionSeries(
     dailyData.chart?.result?.[0], intradayData.chart?.result?.[0],
     new Date(), { minimumSessions: 170 },
   );
@@ -622,6 +624,8 @@ async function fetchWatchlistStock(
     company: stock.company,
     price: round(price),
     previousClose: round(previousClose),
+    previousSessionClose: round(previousSessionClose),
+    previousCloseSource,
     quoteTime,
     sessionDate,
     change: round(changePercent),
@@ -712,7 +716,7 @@ export async function GET() {
       watchlist,
 
       methodology: {
-        currentSession: "Latest valid regular-session Yahoo quote compared with the preceding trading session's daily close; aligned by Eastern trading date.",
+        currentSession: "Latest valid regular-session Yahoo quote compared with the verified provider session reference (or date-matched previous daily close); aligned by Eastern trading date.",
         trend:
           "Status uses the 20-day and 160-day simple moving averages, their slopes, current momentum, and distance from the 20-day SMA.",
         extension:
