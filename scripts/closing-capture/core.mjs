@@ -51,7 +51,9 @@ export async function executeCapture({mode, now = () => new Date(), enabled = fa
   const date = plan.date;
   if (!date) throw Error('No completed session.');
   let problem = 'Missing finalized score';
-  const attempts = mode === 'capture' ? 3 : 1;
+  // Retry transient database-read failures in verify mode too. A successful
+  // read proving a missing or mismatched snapshot still fails immediately.
+  const attempts = 3;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     if (attempt > 1) await sleep(10000 * (attempt - 1));
     if (mode === 'capture') {
@@ -88,7 +90,9 @@ export async function executeCapture({mode, now = () => new Date(), enabled = fa
       if (!problem) return {status:'captured', date, attempts:attempt};
     } catch {
       // Deliberately suppress provider/DB exception bodies and credentials.
-      problem = `Failed at ${stage}; inspect calculation evidence`;
+      problem = mode === 'verify' && stage === 'history-read'
+        ? 'Verification database read failed; closing snapshot could not be checked'
+        : `Failed at ${stage}; inspect calculation evidence`;
     }
     report({attempt, date, problem});
   }
