@@ -162,6 +162,7 @@ test("older active and waiting ideas keep tracking without replacing the previou
   assert.equal(older.status, "TARGET_HIT");
   assert.equal(older.entry_triggered_at, marketTime(older.week_key));
   assert.equal(pending.status, "ACTIVE");
+  assert.deepEqual(result.openCarryovers.map((trade) => trade.idea.symbol), ["PENDING", "REVIEW"]);
   assert.deepEqual(run.writes.sort(), ["FCX", "PENDING"]);
   assert.deepEqual(run.fetched.sort(), ["CURRENT", "FCX", "PENDING"]);
 });
@@ -246,4 +247,75 @@ test("older ideas still update when a new weekly idea is first locked", async (t
   assert.equal(result.lastTradeResult.symbol, "FCX");
   assert.deepEqual(run.writes, ["FCX"]);
   assert.equal(run.fetched.filter((symbol) => symbol === "FCX").length, 1);
+});
+
+test("an older still-active FCX remains visible when the next week publishes an invalid FCX setup", async (t) => {
+  const prior = idea("FCX", 2, "ACTIVE", { id: "fcx-original" });
+  const current = idea("FCX", 0, "WAITING_FOR_ENTRY", {
+    id: "fcx-duplicate", direction: "SHORT", entry_price: 47.64,
+    stop_price: 50.50, target_price: 41.92, selected_price: 50.55,
+    idea_snapshot: { symbol: "FCX", price: 50.55, entryFramework: "fixture" },
+  });
+  const previous = idea("BAC", 1, "STOPPED_OUT", { stopped_out_at: marketTime("2026-12-10") });
+  setup(t, [current, previous, prior], {
+    FCX: { [prior.week_key]: [102, 97] },
+  });
+
+  const result = await getTradeIdea();
+  assert.equal(result.weekly.status, "EXPIRED");
+  assert.match(result.weekly.outcomeNote, /invalidated before entry/i);
+  assert.equal(result.hasActiveTradeIdea, false);
+  assert.equal(current.entry_triggered_at, null);
+  assert.equal(current.stopped_out_at, null);
+  assert.equal(prior.status, "ACTIVE");
+  assert.equal(prior.entry_triggered_at, marketTime(prior.week_key));
+  assert.equal(prior.entry_price, 100);
+  assert.equal(result.openCarryovers[0].idea.symbol, "FCX");
+  assert.equal(result.openCarryovers[0].weekKey, prior.week_key);
+});
+
+test("a valid-price duplicate pending setup is held for review and cannot activate", async (t) => {
+  const prior = idea("FCX", 2, "ACTIVE", { id: "fcx-original" });
+  const current = idea("FCX", 0, "WAITING_FOR_ENTRY", { id: "fcx-duplicate" });
+  setup(t, [prior, current], { FCX: { [prior.week_key]: [102, 97], "2026-12-17": [102, 97] } });
+  const result = await getTradeIdea();
+  assert.equal(result.weekly.status, "NEEDS_REVIEW");
+  assert.equal(result.hasActiveTradeIdea, false);
+  assert.equal(current.entry_triggered_at, null);
+  assert.equal(current.stopped_out_at, null);
+  assert.match(current.outcome_note, /duplicate setup/i);
+  assert.equal(prior.status, "ACTIVE");
+});
+
+test("new weekly scanner excludes unresolved symbols in both directions", async (t) => {
+  const prior = idea("AAPL", 2, "ACTIVE");
+  const fcx = idea("FCX", 3, "NEEDS_REVIEW");
+  setup(t, [prior, fcx], { AAPL: { [prior.week_key]: [102, 97] }, MSFT: { [prior.week_key]: [102, 97], "2026-12-17": [111, 99] } });
+  const result = await getTradeIdea();
+  assert.equal(result.hasQualifiedSetup, true);
+  assert.notEqual(result.idea.symbol, "AAPL");
+  assert.notEqual(result.idea.symbol, "FCX");
+  const blocked = result.rankings.filter((rank) => ["AAPL", "FCX"].includes(rank.symbol));
+  assert.equal(blocked.length, 4);
+  assert.ok(blocked.every((rank) => !rank.actionable));
+  assert.equal(result.openCarryovers.length, 2);
+});
+
+test("a pending long at its stop is invalidated without recording a losing trade", async (t) => {
+  const current = idea("LONG", 0, "WAITING_FOR_ENTRY", { selected_price: 95 });
+  setup(t, [current], { LONG: { "2026-12-17": [111, 97] } });
+  const result = await getTradeIdea();
+  assert.equal(result.weekly.status, "EXPIRED");
+  assert.equal(current.entry_triggered_at, null);
+  assert.equal(current.target_hit_at, null);
+  assert.equal(current.stopped_out_at, null);
+});
+
+test("missing revised entry history cannot reset a current active trade", async (t) => {
+  const current = idea("FCX", 0, "ACTIVE");
+  setup(t, [current]);
+  t.mock.method(console, "warn", () => {});
+  const result = await getTradeIdea();
+  assert.equal(result.weekly.status, "ACTIVE");
+  assert.equal(current.entry_triggered_at, marketTime(current.week_key));
 });
