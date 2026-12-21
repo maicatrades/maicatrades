@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { regularSessionSeries } from "@/lib/regular-session-quote";
+import type { WatchlistSetupStatus as Status } from "@/lib/watchlist-status";
 
 export const revalidate = 900;
 
@@ -33,19 +35,11 @@ const WATCHLIST = [
   },
 ] as const;
 
-type Status =
-  | "Bullish"
-  | "Pullback"
-  | "Breakout Watch"
-  | "Base Building"
-  | "Extended"
-  | "Neutral"
-  | "Weak";
-
 type YahooChartResponse = {
   chart?: {
     result?: Array<{
       timestamp?: number[];
+      meta?: { regularMarketPrice?: number; regularMarketTime?: number; regularMarketDayHigh?: number; regularMarketDayLow?: number };
       indicators?: {
         quote?: Array<{
           close?: Array<number | null>;
@@ -65,6 +59,9 @@ type WatchlistResult = {
   symbol: string;
   company: string;
   price: number;
+  previousClose: number;
+  quoteTime: number;
+  sessionDate: string;
   change: number;
   status: Status;
   note: string;
@@ -229,11 +226,13 @@ async function fetchWithTimeout(
 async function requestYahooChart(
   host: "query1" | "query2",
   symbol: string,
+  interval: string,
+  range: string,
 ): Promise<YahooChartResponse> {
   const url =
     `https://${host}.finance.yahoo.com/v8/finance/chart/` +
     `${encodeURIComponent(symbol)}` +
-    "?interval=1d&range=2y&includePrePost=false";
+    `?interval=${interval}&range=${range}&includePrePost=false&events=div%2Csplits`;
 
   const response = await fetchWithTimeout(
     url,
@@ -276,12 +275,12 @@ async function requestYahooChart(
   return data;
 }
 
-async function fetchYahooChart(symbol: string) {
+async function fetchYahooChart(symbol: string, interval: string, range: string) {
   try {
-    return await requestYahooChart("query1", symbol);
+    return await requestYahooChart("query1", symbol, interval, range);
   } catch (query1Error) {
     try {
-      return await requestYahooChart("query2", symbol);
+      return await requestYahooChart("query2", symbol, interval, range);
     } catch (query2Error) {
       const query1Message =
         query1Error instanceof Error
@@ -461,7 +460,7 @@ function getTradingNote({
   }
 
   if (status === "Bullish") {
-    return "Short- and longer-term trends are aligned with rising 20-day and 160-day SMAs.";
+    return "Price is above the rising 20-day SMA, which is above a stable or rising 160-day SMA.";
   }
 
   if (status === "Breakout Watch") {
@@ -477,7 +476,21 @@ function getTradingNote({
   }
 
   if (status === "Weak") {
-    return "Price is below both the 20-day and 160-day SMAs while both trends are weakening.";
+    const prefix = changePercent > 0 ? "Positive session, but " : "";
+    if (price < sma20 && price < sma160 && sma20SlopePercent < 0 && sma160SlopePercent < 0) {
+      return (prefix ? prefix + "price is " : "Price is ") + "below both declining 20-day and 160-day SMAs.";
+    }
+    if (price < sma160 && sma160SlopePercent < 0) {
+      return (prefix ? prefix + "price is " : "Price is ") + "below the declining 160-day SMA.";
+    }
+    if (price < sma20 && sma20SlopePercent < 0 && sma160SlopePercent < 0) {
+      return (prefix ? prefix + "price is " : "Price is ") + "below the 20-day SMA and both SMA slopes are declining.";
+    }
+    if (price < sma20 && rsi14 !== null && rsi14 < 40) {
+      return prefix + "price is below the 20-day SMA and RSI is below 40.";
+    }
+    return "The swing setup is weak.";
+
   }
 
   if (
@@ -539,51 +552,15 @@ function getTradingNote({
 async function fetchWatchlistStock(
   stock: (typeof WATCHLIST)[number],
 ): Promise<WatchlistResult> {
-  const data = await fetchYahooChart(stock.symbol);
-
-  const result = data.chart?.result?.[0];
-  const quote = result?.indicators?.quote?.[0];
-
-  const closes =
-    quote?.close?.filter(
-      (value): value is number =>
-        isValidNumber(value),
-    ) ?? [];
-
-  const highs =
-    quote?.high?.filter(
-      (value): value is number =>
-        isValidNumber(value),
-    ) ?? [];
-
-  const lows =
-    quote?.low?.filter(
-      (value): value is number =>
-        isValidNumber(value),
-    ) ?? [];
-
-  if (closes.length < 170) {
-    throw new Error(
-      `Not enough historical data was returned for ${stock.symbol}`,
-    );
-  }
-
-  const price = closes[closes.length - 1];
-  const previousClose = closes[closes.length - 2];
-
-  if (
-    !isValidNumber(price) ||
-    !isValidNumber(previousClose) ||
-    price <= 0 ||
-    previousClose <= 0
-  ) {
-    throw new Error(
-      `Invalid price data was returned for ${stock.symbol}`,
-    );
-  }
-
-  const changePercent =
-    ((price - previousClose) / previousClose) * 100;
+  const [dailyData, intradayData] = await Promise.all([
+    fetchYahooChart(stock.symbol, "1d", "2y"),
+    fetchYahooChart(stock.symbol, "5m", "5d"),
+  ]);
+  const { price, previousClose, quoteTime, sessionDate, closes, rows } = regularSessionSeries(
+    dailyData.chart?.result?.[0], intradayData.chart?.result?.[0],
+    new Date(), { minimumSessions: 170 },
+  );
+  const changePercent = ((price - previousClose) / previousClose) * 100;
 
   // Existing EMA calculations retained so current components do not break.
   const ema20 = calculateEma(closes, 20);
@@ -609,18 +586,11 @@ async function fetchWatchlistStock(
 
   const rsi14 = calculateRsi(closes, 14);
 
-  const recentHighValues = highs.slice(-20);
-  const recentLowValues = lows.slice(-20);
-
-  const recentHigh =
-    recentHighValues.length > 0
-      ? Math.max(...recentHighValues)
-      : null;
-
-  const recentLow =
-    recentLowValues.length > 0
-      ? Math.min(...recentLowValues)
-      : null;
+  const recentRows = rows.slice(-20);
+  const recentHighValues = recentRows.flatMap(row => row.high === null ? [] : [row.high]);
+  const recentLowValues = recentRows.flatMap(row => row.low === null ? [] : [row.low]);
+  const recentHigh = recentHighValues.length === 20 ? Math.max(...recentHighValues) : null;
+  const recentLow = recentLowValues.length === 20 ? Math.min(...recentLowValues) : null;
 
   const status = getStatus({
     price,
@@ -651,6 +621,9 @@ async function fetchWatchlistStock(
     symbol: stock.symbol,
     company: stock.company,
     price: round(price),
+    previousClose: round(previousClose),
+    quoteTime,
+    sessionDate,
     change: round(changePercent),
     status,
     note,
@@ -739,6 +712,7 @@ export async function GET() {
       watchlist,
 
       methodology: {
+        currentSession: "Latest valid regular-session Yahoo quote compared with the preceding trading session's daily close; aligned by Eastern trading date.",
         trend:
           "Status uses the 20-day and 160-day simple moving averages, their slopes, current momentum, and distance from the 20-day SMA.",
         extension:
