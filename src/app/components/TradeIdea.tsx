@@ -45,6 +45,8 @@ type TradeIdeaResponse = {
   success: boolean;
   idea?: TradeIdeaData;
   hasActiveTradeIdea?: boolean;
+  hasQualifiedSetup?: boolean;
+  openCarryovers?: { weekKey: string }[];
   weekly?: {
     locked: boolean;
     status:
@@ -434,19 +436,20 @@ export default function TradeIdea() {
   const terminalStatus =
     weekly?.status === "TARGET_HIT" ||
     weekly?.status === "STOPPED_OUT" ||
-    weekly?.status === "EXPIRED";
+    weekly?.status === "EXPIRED" ||
+    weekly?.status === "NEEDS_REVIEW";
 
   if (terminalStatus) {
     const setupInvalidated =
-      weekly.status === "STOPPED_OUT" &&
-      !weekly.entryTriggeredAt;
+      (weekly.status === "STOPPED_OUT" && !weekly.entryTriggeredAt) ||
+      (weekly.status === "EXPIRED" && /invalidat/i.test(weekly.outcomeNote ?? ""));
     const statusLabel = setupInvalidated
       ? "Setup Invalidated"
       : weekly.status === "TARGET_HIT"
         ? "Target Hit"
         : weekly.status === "STOPPED_OUT"
           ? "Stopped Out"
-          : "Expired";
+          : weekly.status === "NEEDS_REVIEW" ? "Needs Review" : "Expired";
 
     return (
       <Card
@@ -457,7 +460,7 @@ export default function TradeIdea() {
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
           <div className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-slate-400">
             <Star size={17} />
-            This Week&apos;s Trade Idea — Closed
+            This Week&apos;s Trade Idea — {weekly.status === "NEEDS_REVIEW" ? "Needs Review" : "Closed"}
           </div>
 
           <button
@@ -501,6 +504,11 @@ export default function TradeIdea() {
           </div>
         </div>
 
+        {(data?.openCarryovers?.length ?? 0) > 0 && (
+          <p className="px-5 pb-3 text-sm text-amber-300">
+            {data?.openCarryovers?.length} prior idea(s) still tracked on the Trade Idea page.
+          </p>
+        )}
         <LastTradeIdeaResult result={lastTradeResult} />
 
         <div className="border-t border-slate-800 px-5 py-4">
@@ -508,6 +516,22 @@ export default function TradeIdea() {
             View Recorded Outcome →
           </span>
         </div>
+      </Card>
+    );
+  }
+
+  if (data?.hasQualifiedSetup === false) {
+    return (
+      <Card onClick={() => router.push("/markets/trade-idea")}>
+        <div className="border-b border-slate-800 px-5 py-4 text-sm font-semibold uppercase tracking-wide text-slate-400">
+          This Week&apos;s Trade Idea
+        </div>
+        <div className="p-5">
+          <p className="font-semibold text-white">No qualified new setup</p>
+          <p className="mt-2 text-sm text-slate-400">The scanner has not found a valid new trade. {(data.openCarryovers?.length ?? 0) > 0 ? `${data.openCarryovers?.length} prior idea(s) remain under tracking.` : ""}</p>
+          <span className="mt-3 inline-block text-sm text-blue-400">View Trade Ideas</span>
+        </div>
+        <LastTradeIdeaResult result={lastTradeResult} />
       </Card>
     );
   }
@@ -784,6 +808,11 @@ export default function TradeIdea() {
         </div>
       </div>
 
+      {(data?.openCarryovers?.length ?? 0) > 0 && (
+        <p className="px-5 pb-3 text-sm text-amber-300">
+          {data?.openCarryovers?.length} prior idea(s) still tracked on the Trade Idea page.
+        </p>
+      )}
       <LastTradeIdeaResult result={lastTradeResult} />
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 px-5 py-4">
