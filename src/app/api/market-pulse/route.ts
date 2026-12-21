@@ -46,6 +46,7 @@ type YahooChartMeta = {
   regularMarketDayLow?: number;
   regularMarketVolume?: number;
   previousClose?: number;
+  regularMarketChangePercent?: number;
   chartPreviousClose?: number;
   marketState?: string;
   exchangeTimezoneName?: string;
@@ -79,6 +80,8 @@ type BenchmarkResult = {
   quoteTime: number;
   sessionDate: string;
   previousClose: number;
+  previousSessionClose: number;
+  previousCloseSource: "yahoo-session-reference" | "daily-close";
   change: number;
   changePercent: number;
   positive: boolean;
@@ -575,9 +578,9 @@ async function fetchBenchmark(
   const intradayResult =
     intradayData.chart?.result?.[0];
 
-  const { price, previousClose, quoteTime, sessionDate, closes: indicatorCloses } = regularSessionSeries(
+  const { price, previousClose, previousSessionClose, previousCloseSource, quoteTime, sessionDate, closes: indicatorCloses } = regularSessionSeries(
     dailyResult, intradayResult, new Date(),
-    { minimumSessions: 50, closeGraceMinutes: benchmark.type === "volatility" ? 15 : 0 },
+    { minimumSessions: 50, closeGraceMinutes: benchmark.type === "volatility" ? 15 : 0, volatilityIndex: benchmark.type === "volatility" },
   );
   const change = price - previousClose;
   const changePercent = (change / previousClose) * 100;
@@ -651,6 +654,8 @@ async function fetchBenchmark(
     quoteTime,
     sessionDate,
     previousClose: round(previousClose),
+    previousSessionClose: round(previousSessionClose),
+    previousCloseSource,
     change: round(change),
     changePercent: round(changePercent),
 
@@ -841,7 +846,7 @@ export async function GET() {
 
       methodology: {
         currentSession:
-          "Latest valid regular-session Yahoo quote compared with the preceding trading session’s daily close; aligned by Eastern trading date",
+          "Latest valid regular-session Yahoo quote compared with the verified provider session reference (or date-matched previous daily close); aligned by Eastern trading date",
 
         trend:
           "Price relationship to the 20-day and 50-day exponential moving averages",
@@ -850,7 +855,7 @@ export async function GET() {
           "14-period relative strength index calculated from daily price history",
 
         volatility:
-          "VIX level, current daily movement, and relationship to its 20-day EMA",
+          "VIX level, current daily movement, and relationship to its 20-day EMA; retains valid provider volatility-index observations on equity-market holidays",
 
         updateFrequency:
           "Approximately every 15 minutes",
