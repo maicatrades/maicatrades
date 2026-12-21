@@ -25,6 +25,7 @@ type MarketPulseItem = {
   price: number;
   quoteTime?: number;
   previousClose: number;
+  previousSessionClose?: number;
   change: number;
   changePercent: number;
   positive: boolean;
@@ -493,7 +494,7 @@ export default function MarketPulsePage() {
                         )}
                       </span>
 
-                      <span>Prior close: ${formatNumber(item.previousClose, 2)}</span>
+                      <span>{item.previousSessionClose !== undefined && item.previousSessionClose !== item.previousClose ? `Prior daily close: ${formatNumber(item.previousSessionClose, 2)} · Session reference: ${formatNumber(item.previousClose, 2)}` : `Prior close: ${formatNumber(item.previousClose, 2)}`}</span>
                       {item.ema20 !== null && (
                         <span>
                           20 EMA: $
