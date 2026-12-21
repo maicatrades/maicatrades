@@ -271,7 +271,7 @@ export default function WatchlistPage() {
           >
             <div
               className={`flex items-center gap-2 ${
-                averageChange >= 0 ? "text-emerald-400" : "text-red-400"
+                averageChange === null ? "text-slate-400" : averageChange >= 0 ? "text-emerald-400" : "text-red-400"
               }`}
             >
               {averageChange === null ? <BarChart3 size={17} /> : averageChange >= 0 ? (
