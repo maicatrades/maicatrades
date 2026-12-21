@@ -14,7 +14,8 @@ const statusColors: Record<TradeIdeaHistoryStatus, string> = {
   Open: "text-sky-300",
   "Target hit": "text-emerald-300",
   "Stopped out": "text-red-300",
-  Expired: "text-slate-400",
+  "Expired before entry": "text-slate-400",
+  "Invalidated before entry": "text-slate-400",
   "Needs review": "text-amber-300",
 };
 
@@ -57,7 +58,7 @@ export default function TradeIdeaHistory({ refreshedAt }: { refreshedAt?: string
           Last 5 trade ideas
         </h2>
         <p className="mt-1 text-sm leading-6 text-slate-400">
-          Published ideas, newest first. Win rate counts only confirmed target hits and stops in this list.
+          Published ideas, newest first. Win rate counts only confirmed target hits and stops. Setups that expire or are invalidated before entry do not count.
         </p>
         {state.kind === "loading" && <p role="status" className="mt-4 text-sm text-slate-400">Loading trade history…</p>}
         {state.kind === "error" && <p role="status" className="mt-4 text-sm text-amber-300">Trade history is temporarily unavailable.</p>}
@@ -109,7 +110,11 @@ export default function TradeIdeaHistory({ refreshedAt }: { refreshedAt?: string
                 </td>
                 <td className={`px-2 py-3.5 font-medium ${statusColors[idea.status]}`}>{idea.status}</td>
                 <td className={`py-3.5 pl-2 pr-4 font-medium sm:pr-6 ${idea.result === "Win" ? "text-emerald-300" : idea.result === "Loss" ? "text-red-300" : "text-slate-500"}`}>
-                  {idea.result ?? <span aria-label="No confirmed result">—</span>}
+                  {idea.result ?? (
+                    idea.status === "Expired before entry" || idea.status === "Invalidated before entry"
+                      ? <span>Not entered</span>
+                      : <span aria-label="No confirmed result">—</span>
+                  )}
                 </td>
               </tr>
             ))}
