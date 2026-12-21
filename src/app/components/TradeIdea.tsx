@@ -2,6 +2,7 @@
 
 import LastTradeIdeaResult, { type TradeIdeaResult } from "./LastTradeIdeaResult";
 
+import { expiredIdeaLabel } from "@/lib/trade-idea-history";
 import { tradePrefillUrl } from "@/lib/trade-prefill";
 import { useRouter } from "next/navigation";
 import { fetchDashboardJson } from "@/lib/dashboard-api";
@@ -440,16 +441,19 @@ export default function TradeIdea() {
     weekly?.status === "NEEDS_REVIEW";
 
   if (terminalStatus) {
+    const expiredLabel = expiredIdeaLabel(weekly.entryTriggeredAt, weekly.outcomeNote, weekly.targetHitAt, weekly.stoppedOutAt);
     const setupInvalidated =
       (weekly.status === "STOPPED_OUT" && !weekly.entryTriggeredAt) ||
-      (weekly.status === "EXPIRED" && /invalidat/i.test(weekly.outcomeNote ?? ""));
-    const statusLabel = setupInvalidated
-      ? "Setup Invalidated"
-      : weekly.status === "TARGET_HIT"
-        ? "Target Hit"
-        : weekly.status === "STOPPED_OUT"
-          ? "Stopped Out"
-          : weekly.status === "NEEDS_REVIEW" ? "Needs Review" : "Expired";
+      (weekly.status === "EXPIRED" && expiredLabel === "Invalidated before entry");
+    const statusLabel = weekly.status === "EXPIRED"
+      ? expiredLabel
+      : setupInvalidated
+        ? "Invalidated before entry"
+        : weekly.status === "TARGET_HIT"
+          ? "Target Hit"
+          : weekly.status === "STOPPED_OUT"
+            ? "Stopped Out"
+            : "Needs Review";
 
     return (
       <Card

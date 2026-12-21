@@ -1,6 +1,7 @@
 "use client";
 
 import TradeIdeaHistory from "@/app/components/TradeIdeaHistory";
+import { expiredIdeaLabel } from "@/lib/trade-idea-history";
 
 import Link from "next/link";
 import {
@@ -142,9 +143,11 @@ function weeklyStatusLabel(status: WeeklyTradeStatus | null | undefined) {
 }
 
 function weeklyOutcomeLabel(weekly: WeeklyTradeMetadata | null | undefined) {
-  if ((weekly?.status === "STOPPED_OUT" && !weekly.entryTriggeredAt) ||
-      (weekly?.status === "EXPIRED" && /invalidat/i.test(weekly.outcomeNote ?? ""))) {
-    return "Setup Invalidated";
+  if (weekly?.status === "EXPIRED") {
+    return expiredIdeaLabel(weekly.entryTriggeredAt, weekly.outcomeNote, weekly.targetHitAt, weekly.stoppedOutAt);
+  }
+  if (weekly?.status === "STOPPED_OUT" && !weekly.entryTriggeredAt) {
+    return "Invalidated before entry";
   }
 
   return weeklyStatusLabel(weekly?.status);

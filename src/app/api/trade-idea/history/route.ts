@@ -14,7 +14,7 @@ export async function GET() {
   try {
     const { data, error } = await supabaseAdmin
       .from("trade_ideas_weekly")
-      .select("week_key, symbol, direction, status, locked_at, entry_triggered_at, target_hit_at, stopped_out_at")
+      .select("week_key, symbol, direction, status, locked_at, entry_triggered_at, target_hit_at, stopped_out_at, outcome_note")
       .lte("locked_at", new Date().toISOString())
       .order("week_key", { ascending: false })
       .limit(RECENT_TRADE_IDEA_LIMIT);

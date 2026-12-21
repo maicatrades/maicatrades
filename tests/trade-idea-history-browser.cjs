@@ -22,7 +22,7 @@ const ideas = [
   ["BAC", "2026-12-07", "LONG", "Target hit", "Win"],
   ["TTWO", "2026-11-30", "SHORT", "Stopped out", "Loss"],
   ["IWM", "2026-11-23", "LONG", "Waiting for entry", null],
-  ["XYZ", "2026-11-16", "LONG", "Expired", null],
+  ["XYZ", "2026-11-16", "LONG", "Invalidated before entry", null],
 ].map(([symbol, weekKey, direction, status, result]) => ({ symbol, weekKey, direction, status, result }));
 const fullHistory = { success: true, ideas, wins: 1, completed: 2, open: 1, winRate: 0.5 };
 
@@ -71,6 +71,7 @@ const fullHistory = { success: true, ideas, wins: 1, completed: 2, open: 1, winR
       await section.getByRole("row", { name: /FCX.*Open/ }).waitFor();
       await section.getByRole("row", { name: /BAC.*Target hit.*Win/ }).waitFor();
       await section.getByRole("row", { name: /TTWO.*Stopped out.*Loss/ }).waitFor();
+      await section.getByRole("row", { name: /XYZ.*Invalidated before entry.*Not entered/ }).waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
       if (process.env.SCREENSHOT_DIR) {
         await section.screenshot({ path: `${process.env.SCREENSHOT_DIR}/trade-idea-history-${width}.png` });
