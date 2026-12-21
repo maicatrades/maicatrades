@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { formatEasternQuote } from "@/lib/market-session";
 import { useEffect, useState } from "react";
 import {
   AlertCircle,
@@ -22,6 +23,7 @@ type MarketPulseItem = {
   name: string;
   status: Status;
   price: number;
+  quoteTime?: number;
   previousClose: number;
   change: number;
   changePercent: number;
@@ -80,12 +82,11 @@ function formatTime(value: string) {
   const date = new Date(value);
 
   if (Number.isNaN(date.getTime())) {
-    return "Recently updated";
+    return "Time unavailable";
   }
 
-  return date.toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
+  return date.toLocaleString("en-US", {
+    timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
   });
 }
 
@@ -297,7 +298,7 @@ export default function MarketPulsePage() {
           </Link>
 
           <p className="text-xs text-slate-600">
-            Updated {formatTime(data.updatedAt)}
+            Response updated {formatTime(data.updatedAt)}
           </p>
         </div>
 
@@ -426,8 +427,7 @@ export default function MarketPulsePage() {
             <p className="max-w-2xl text-sm leading-6 text-slate-400">
               {data.summary.positiveBenchmarks} of{" "}
               {data.summary.totalMarketBenchmarks} equity benchmarks are
-              advancing. Status readings combine daily direction, moving
-              averages, momentum, and volatility conditions.
+              advancing. Session status uses regular-session direction and the 20/50-day EMAs; VIX uses volatility conditions. The dashboard separately combines session direction with Market Score.
             </p>
           </div>
         </section>
@@ -446,8 +446,7 @@ export default function MarketPulsePage() {
             </div>
 
             <p className="mt-1 text-sm text-slate-400">
-              Live trend and momentum readings across major market
-              benchmarks.
+              Regular-session change and 20/50-day EMA conditions, separate from Watchlist swing setups.
             </p>
           </div>
 
@@ -485,6 +484,7 @@ export default function MarketPulsePage() {
                     </p>
 
                     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
+                      <span>{formatEasternQuote(item.quoteTime)}</span>
                       <span>
                         Price: $
                         {formatNumber(
@@ -493,6 +493,7 @@ export default function MarketPulsePage() {
                         )}
                       </span>
 
+                      <span>Prior close: ${formatNumber(item.previousClose, 2)}</span>
                       {item.ema20 !== null && (
                         <span>
                           20 EMA: $
