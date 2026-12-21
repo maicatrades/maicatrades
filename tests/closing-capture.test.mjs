@@ -140,3 +140,32 @@ test('manual verification during market hours reads but never writes',async()=>{
   assert.equal(result.status,'already-final');
   assert.deepEqual(reads,['2026-11-18']);
 });
+
+test('read-only verification retries transient database failures without calculating or writing',async()=>{
+ let reads=0;const delays=[],reports=[];
+ const result=await executeCapture({mode:'verify',now:clock,
+  readPair:async()=>{if(++reads===1)throw Error('temporary PGRST303');return pair();},
+  sleep:async ms=>delays.push(ms),report:entry=>reports.push(entry),
+  breadth:async()=>assert.fail('Verification must not calculate breadth'),
+  score:async()=>assert.fail('Verification must not calculate score')});
+ assert.equal(result.status,'verified');
+ assert.equal(result.attempts,2);
+ assert.equal(reads,2);
+ assert.deepEqual(delays,[10000]);
+ assert.match(reports[0].problem,/database read failed/);
+});
+test('read-only verification fails after bounded read retries, but a confirmed missing or mismatched pair fails immediately',async()=>{
+ const actions={breadth:async()=>assert.fail('No verification writes'),score:async()=>assert.fail('No verification writes')};
+ let reads=0;const delays=[];
+ await assert.rejects(executeCapture({mode:'verify',now:clock,
+  readPair:async()=>{reads++;throw Error('permanent failure');},
+  sleep:async ms=>delays.push(ms),...actions}),/database read failed.*could not be checked/);
+ assert.equal(reads,3);
+ assert.deepEqual(delays,[10000,20000]);
+ for(const stored of [{}, {...pair(),breadth:{...pair().breadth,breadth_score:41}}]){
+  let count=0;
+  await assert.rejects(executeCapture({mode:'verify',now:clock,
+   readPair:async()=>{count++;return stored;},sleep:async()=>assert.fail('Confirmed mismatch must not retry'),...actions}),/Missing finalized score|snapshots differ/);
+  assert.equal(count,1);
+ }
+});
