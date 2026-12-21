@@ -114,6 +114,7 @@ type TradeIdeaResponse = {
   hasQualifiedSetup?: boolean;
   idea?: TradeIdea;
   weekly?: WeeklyTradeMetadata;
+  openCarryovers?: (WeeklyTradeMetadata & { idea: TradeIdea; priceIsLive?: boolean })[];
   previousWeekly?:
     | (WeeklyTradeMetadata & { idea: TradeIdea })
     | null;
@@ -141,7 +142,8 @@ function weeklyStatusLabel(status: WeeklyTradeStatus | null | undefined) {
 }
 
 function weeklyOutcomeLabel(weekly: WeeklyTradeMetadata | null | undefined) {
-  if (weekly?.status === "STOPPED_OUT" && !weekly.entryTriggeredAt) {
+  if ((weekly?.status === "STOPPED_OUT" && !weekly.entryTriggeredAt) ||
+      (weekly?.status === "EXPIRED" && /invalidat/i.test(weekly.outcomeNote ?? ""))) {
     return "Setup Invalidated";
   }
 
@@ -223,7 +225,7 @@ function ConfidenceStars({
 function PreviousOpenTrade({
   trade,
 }: {
-  trade: WeeklyTradeMetadata & { idea: TradeIdea };
+  trade: WeeklyTradeMetadata & { idea: TradeIdea; priceIsLive?: boolean };
 }) {
   const { idea } = trade;
   const isLong = idea.direction === "LONG";
@@ -235,7 +237,7 @@ function PreviousOpenTrade({
         <div>
           <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/25 bg-amber-500/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
             <Clock3 size={14} />
-            Open Trade From Last Week
+            Open Trade From Prior Week
           </div>
 
           <h2 className="mt-3 text-2xl font-bold text-white">
@@ -243,7 +245,7 @@ function PreviousOpenTrade({
           </h2>
 
           <p className="mt-2 text-sm leading-6 text-slate-400">
-            This published setup carries forward until its target or stop is reached. It is tracked separately from this week&apos;s new dashboard idea.
+            This published setup is tracked separately from this week&apos;s idea until its outcome is resolved.
           </p>
         </div>
 
@@ -271,7 +273,7 @@ function PreviousOpenTrade({
             </div>
 
             <div className="sm:text-right">
-              <p className="text-xs uppercase tracking-wide text-slate-500">Current price</p>
+              <p className="text-xs uppercase tracking-wide text-slate-500">{trade.priceIsLive === false ? "Saved price (not live)" : "Latest available price"}</p>
               <p className="mt-1 text-2xl font-semibold text-white">{formatMoney(idea.price)}</p>
               <p className={`mt-1 text-sm font-semibold ${positiveChange ? "text-emerald-400" : "text-red-400"}`}>
                 {positiveChange ? "+" : ""}{idea.changePercent.toFixed(2)}%
@@ -696,13 +698,15 @@ export default function TradeIdeaPage() {
 
   const weekly = data.weekly;
   const currentTradeClosed =
+    weekly?.status === "NEEDS_REVIEW" ||
     weekly?.status === "TARGET_HIT" ||
     weekly?.status === "STOPPED_OUT" ||
     weekly?.status === "EXPIRED";
-  const previousOpenTrade =
+  const openCarryovers = data.openCarryovers ?? (
     data.previousWeekly && isOpenWeeklyStatus(data.previousWeekly.status)
-      ? data.previousWeekly
-      : null;
+      ? [data.previousWeekly]
+      : []
+  );
 
   /*
     IMPORTANT:
@@ -777,7 +781,7 @@ export default function TradeIdeaPage() {
           </section>
 
           <TradeIdeaHistory refreshedAt={data.updatedAt} />
-          {previousOpenTrade && <PreviousOpenTrade trade={previousOpenTrade} />}
+          {openCarryovers.map((trade) => <PreviousOpenTrade key={trade.weekKey} trade={trade} />)}
 
           <section className="mt-6 rounded-2xl border border-slate-800 bg-[#09131d]">
             <div className="border-b border-slate-800 px-5 py-5 sm:px-6">
@@ -1092,7 +1096,7 @@ export default function TradeIdeaPage() {
               <ShieldAlert size={20} className="mt-0.5 shrink-0 text-red-400" />
               <div>
                 <p className="font-semibold text-red-300">
-                  {weeklyOutcomeLabel(weekly)} — this setup is no longer active
+                  {weeklyOutcomeLabel(weekly)} — this setup is not actionable
                 </p>
                 <p className="mt-2 text-sm leading-6 text-slate-300">
                   {weekly?.outcomeNote ?? "The weekly Trade Idea has reached a terminal outcome and is retained below as a record."}
@@ -1128,7 +1132,7 @@ export default function TradeIdeaPage() {
 
               <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400 sm:text-base">
                 {currentTradeClosed
-                  ? "This setup is closed and remains here as the official weekly outcome. It is not an active trade opportunity."
+                  ? "This setup remains here as a weekly record. It is not an actionable trade opportunity."
                   : "The adaptive scanner compared both long and short opportunities and selected the strongest qualified market-aligned candidate."}
               </p>
             </div>
@@ -1189,7 +1193,7 @@ export default function TradeIdeaPage() {
                 </p>
 
                 <p className="mt-2 text-xl font-bold text-white">
-                  {weeklyStatusLabel(weekly.status)}
+                  {weeklyOutcomeLabel(weekly)}
                 </p>
 
                 <p className="mt-2 text-sm leading-6 text-slate-400">
@@ -1209,7 +1213,7 @@ export default function TradeIdeaPage() {
         )}
 
         <TradeIdeaHistory refreshedAt={data.updatedAt} />
-        {previousOpenTrade && <PreviousOpenTrade trade={previousOpenTrade} />}
+        {openCarryovers.map((trade) => <PreviousOpenTrade key={trade.weekKey} trade={trade} />)}
 
         <section className="mb-6 grid gap-6 lg:grid-cols-[1fr_340px]">
           <div className="overflow-hidden rounded-2xl border border-slate-800 bg-[#09131d]">
@@ -1524,7 +1528,7 @@ export default function TradeIdeaPage() {
               />
 
               <h2 className="text-lg font-semibold">
-                Trade Management Plan
+                {currentTradeClosed ? "Original Trade Management Plan (record only)" : "Trade Management Plan"}
               </h2>
             </div>
 
