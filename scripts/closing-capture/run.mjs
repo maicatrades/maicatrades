@@ -75,7 +75,7 @@ else {
       console.error('Local diagnostic:', error?.stack ?? error);
     }
     result = {status:'failed', date:plan.date, mode};
-    console.error('::error::Closing capture/verification failed. Expected finalized score and matching closing breadth are missing or invalid. Review restricted evidence; do not backfill automatically.');
+    console.error('::error::Closing capture/verification failed. Check restricted evidence to distinguish a database or provider read failure from missing or invalid closing data. Do not backfill automatically.');
     process.exitCode = 1;
   } finally {
     globalThis.fetch = nativeFetch;
