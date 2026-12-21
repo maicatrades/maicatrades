@@ -29,12 +29,38 @@ test("the latest five ideas show mixed statuses; only confirmed wins and losses 
     ["BAC", "Target hit", "Win"],
     ["TTWO", "Stopped out", "Loss"],
     ["PENDING", "Waiting for entry", null],
-    ["EXPIRED", "Expired", null],
+    ["EXPIRED", "Expired before entry", null],
   ]);
   assert.equal(result.winRate, 0.5);
   assert.equal(result.wins, 1);
   assert.equal(result.completed, 2);
   assert.equal(result.open, 1);
+});
+
+test("pre-entry expirations and invalidations are distinguished without counting them as losses", () => {
+  const result = summarizeTradeIdeaHistory([
+    stored("FCX", "EXPIRED", undefined, {
+      outcome_note: "Setup invalidated before entry: the published selection price was already at or beyond the stop.",
+    }),
+    stored("NFLX", "EXPIRED", undefined, {
+      outcome_note: "The setup was invalidated before the published entry was confirmed.",
+    }),
+    stored("WINDOW", "EXPIRED", undefined, {
+      outcome_note: "The entry was not confirmed before the weekly window ended.",
+    }),
+    stored("LEGACY_ACTIVE", "EXPIRED", undefined, { entry_triggered_at: time(2) }),
+    stored("WIN", "TARGET_HIT"),
+  ]);
+  assert.deepEqual(result.ideas.map(({ status, result }) => [status, result]), [
+    ["Invalidated before entry", null],
+    ["Invalidated before entry", null],
+    ["Expired before entry", null],
+    ["Needs review", null],
+    ["Target hit", "Win"],
+  ]);
+  assert.equal(result.completed, 1);
+  assert.equal(result.winRate, 1);
+  assert.equal(result.open, 0);
 });
 
 test("unconfirmed, impossible, and ambiguous outcomes never enter the rate", () => {
@@ -69,7 +95,7 @@ test("history endpoint reads only minimal fields, excludes future locks, and dis
   t.mock.timers.enable({ apis: ["Date"], now: new Date(time(17)) });
   const calls = [];
   let error = null;
-  let data = mixedHistory.slice(0, 5).map(row => ({ ...row, outcome_note: "private fixture" }));
+  let data = mixedHistory.slice(0, 5).map(row => ({ ...row, outcome_note: row.status === "EXPIRED" ? "The setup was invalidated before the published entry was confirmed." : "private fixture" }));
   const chain = {
     select(columns) { calls.push(["select", columns]); return chain; },
     lte(column, value) { calls.push(["lte", column, value]); return chain; },
@@ -85,10 +111,11 @@ test("history endpoint reads only minimal fields, excludes future locks, and dis
   const result = await response.json();
   assert.equal(result.winRate, 0.5);
   assert.equal(result.ideas.length, 5);
+  assert.equal(result.ideas[4].status, "Invalidated before entry");
   assert.doesNotMatch(JSON.stringify(result), /outcome_note|locked_at|entry_triggered_at|private fixture/);
   assert.deepEqual(calls, [
     ["from", "trade_ideas_weekly"],
-    ["select", "week_key, symbol, direction, status, locked_at, entry_triggered_at, target_hit_at, stopped_out_at"],
+    ["select", "week_key, symbol, direction, status, locked_at, entry_triggered_at, target_hit_at, stopped_out_at, outcome_note"],
     ["lte", "locked_at", time(17)],
     ["order", "week_key", { ascending: false }],
     ["limit", 5],
