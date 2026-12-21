@@ -75,6 +75,40 @@ test("missing daily lookback sessions cannot silently shorten a moving average",
   assert.throws(() => regularSessionSeries(gap, intraday, now, options), /Missing or unexpected daily candle/);
 });
 
+test("VIX retains valid observations on equity holidays without relaxing equity history checks", () => {
+  const holidayDaily = chart(["2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"].map(day => time(day)), [26.36, 28.29, 26.80, 23.81]);
+  const monday = chart([time("2026-11-30", "16:40:00")], [21.96]);
+  const mondayNow = new Date("2026-11-30T16:45:00Z");
+  assert.throws(() => regularSessionSeries(holidayDaily, monday, mondayNow, { minimumSessions: 4 }), /Missing or unexpected daily candle/);
+  const result = regularSessionSeries(holidayDaily, monday, mondayNow, { minimumSessions: 4, volatilityIndex: true });
+  assert.deepEqual(result.closes, [26.36, 28.29, 26.80, 23.81, 21.96]);
+  assert.equal(result.previousClose, 23.81);
+  const missingEquityDay = chart(holidayDaily.timestamp.filter((_, i) => i !== 1), [26.36, 26.80, 23.81]);
+  assert.throws(() => regularSessionSeries(missingEquityDay, monday, mondayNow, { minimumSessions: 4, volatilityIndex: true }), /Insufficient daily indicator history/);
+  const friday = chart([time("2026-11-27", "16:40:00")], [23.81]);
+  const fridayResult = regularSessionSeries(holidayDaily, friday, new Date("2026-11-27T16:45:00Z"), { minimumSessions: 3, volatilityIndex: true });
+  assert.equal(fridayResult.previousClose, 26.80);
+});
+
+test("verified same-session provider reference is separate from prior unadjusted indicator close", () => {
+  const qqqDaily = chart(daily.timestamp, [670, 677.9000244]);
+  const qqqIntraday = chart([time("2026-12-21", "16:40:00")], [674.72], {
+    regularMarketPrice: 674.72, regularMarketTime: time("2026-12-21", "16:40:00"),
+    previousClose: 676.7188, regularMarketChangePercent: -0.2954, chartPreviousClose: 631.8,
+  });
+  const result = regularSessionSeries(qqqDaily, qqqIntraday, now, options);
+  assert.equal(result.previousClose, 676.7188);
+  assert.equal(result.previousSessionClose, 677.9000244);
+  assert.equal(result.previousCloseSource, "yahoo-session-reference");
+  assert.deepEqual(result.closes, [670, 677.9000244, 674.72]);
+  const wrongPercent = { ...qqqIntraday, meta: { ...qqqIntraday.meta, regularMarketChangePercent: -7 } };
+  const fallback = regularSessionSeries(qqqDaily, wrongPercent, now, options);
+  assert.equal(fallback.previousClose, 677.9000244);
+  assert.equal(fallback.previousCloseSource, "daily-close");
+  const staleReference = { ...qqqIntraday, meta: { ...qqqIntraday.meta, regularMarketTime: time("2026-12-18", "21:00:00") } };
+  assert.equal(regularSessionSeries(qqqDaily, staleReference, now, options).previousClose, 677.9000244);
+});
+
 test("all seven Watchlist setup labels retain their identity and unknown values are unavailable", () => {
   for (const status of ["Bullish", "Weak", "Neutral", "Extended", "Pullback", "Breakout Watch", "Base Building"]) {
     assert.equal(normalizeWatchlistStatus(status), status);
@@ -116,6 +150,9 @@ test("Watchlist and Market Pulse share regular quote/reference but retain distin
   assert.equal(w.quoteTime, p.quoteTime);
   assert.equal(w.previousClose, 80);
   assert.equal(w.previousClose, p.previousClose);
+  assert.equal(w.previousCloseSource, "daily-close");
+  assert.equal(w.previousCloseSource, p.previousCloseSource);
+  assert.equal(w.previousSessionClose, p.previousSessionClose);
   assert.equal(w.change, 1.57);
   assert.equal(w.change, p.changePercent);
   assert.equal(w.status, "Weak");
