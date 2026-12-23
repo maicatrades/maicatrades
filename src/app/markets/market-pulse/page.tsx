@@ -26,6 +26,7 @@ type MarketPulseItem = {
   quoteTime?: number;
   previousClose: number;
   previousSessionClose?: number;
+  recoveredPreviousSession?: { date: string } | null;
   change: number;
   changePercent: number;
   positive: boolean;
@@ -57,6 +58,7 @@ type MarketPulseResponse = {
     failed: number;
     failedSymbols: string[];
     partialData: boolean;
+    recoveredSymbols?: string[];
   };
 
   updatedAt: string;
@@ -369,6 +371,12 @@ export default function MarketPulsePage() {
           </div>
         )}
 
+        {!!data.coverage.recoveredSymbols?.length && (
+          <p role="status" className="mb-6 rounded-xl border border-amber-500/20 bg-amber-500/5 px-4 py-3 text-sm text-amber-300">
+            Prior close reconstructed from regular-session 5-minute bars: {data.coverage.recoveredSymbols.join(", ")}. Historical indicators are provisional.
+          </p>
+        )}
+
         <section className="mb-6 grid gap-4 sm:grid-cols-3">
           <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-emerald-400">
@@ -494,7 +502,7 @@ export default function MarketPulsePage() {
                         )}
                       </span>
 
-                      <span>{item.previousSessionClose !== undefined && item.previousSessionClose !== item.previousClose ? `Prior daily close: ${formatNumber(item.previousSessionClose, 2)} · Session reference: ${formatNumber(item.previousClose, 2)}` : `Prior close: ${formatNumber(item.previousClose, 2)}`}</span>
+                      <span>{item.previousSessionClose !== undefined && (item.recoveredPreviousSession || item.previousSessionClose !== item.previousClose) ? `${item.recoveredPreviousSession ? "Reconstructed prior close" : "Prior daily close"}: ${formatNumber(item.previousSessionClose, 2)} · Session reference: ${formatNumber(item.previousClose, 2)}` : `Prior close: ${formatNumber(item.previousClose, 2)}`}</span>
                       {item.ema20 !== null && (
                         <span>
                           20 EMA: $

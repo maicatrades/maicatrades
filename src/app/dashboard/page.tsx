@@ -162,7 +162,7 @@ type WatchlistResponse = {
   watchlist?: ApiWatchlistItem[];
   stocks?: ApiWatchlistItem[];
   data?: ApiWatchlistItem[];
-  coverage?: { failedSymbols?: string[]; partialData?: boolean };
+  coverage?: { failedSymbols?: string[]; partialData?: boolean; recoveredSymbols?: string[] };
   error?: string;
 };
 
@@ -521,9 +521,10 @@ export default function DashboardPage() {
 
         if (mounted) {
           setWatchlistItems(normalizedItems);
-          setWatchlistWarning(result.coverage?.partialData
-            ? `Unavailable quotes: ${result.coverage.failedSymbols?.join(", ") || "some watchlist symbols"}.`
-            : null);
+          setWatchlistWarning([
+            result.coverage?.partialData ? `Unavailable quotes: ${result.coverage.failedSymbols?.join(", ") || "some watchlist symbols"}.` : null,
+            result.coverage?.recoveredSymbols?.length ? `Prior close reconstructed from regular-session 5-minute bars: ${result.coverage.recoveredSymbols.join(", ")}. Historical indicators are provisional.` : null,
+          ].filter(Boolean).join(" ") || null);
         }
       } catch (error) {
         console.error(
