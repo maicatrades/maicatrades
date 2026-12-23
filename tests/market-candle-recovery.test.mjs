@@ -95,6 +95,24 @@ test("regular early close uses 42 bars; volatility close grace uses 81 bars", ()
   assert.equal(vix.recoveredPreviousSession.closingBarTime, epoch("2026-12-22", "21:10:00"));
 });
 
+test("VIX Dec 22 closing bar may differ by one hundredth of an index point, but equities and larger gaps remain strict", () => {
+  const vixQuote = {
+    regularMarketPrice: 16.74, previousClose: 17.35,
+    regularMarketTime: 1798038496, regularMarketChangePercent: -3.508,
+  };
+  const vixDaily = chart(missingDaily.timestamp, [17.8, 18.0, 17.7, null, 16.8]);
+  const vixOptions = { ...options, volatilityIndex: true, closeGraceMinutes: 15 };
+  const vix = regularSessionSeries(vixDaily, fixture("2026-12-22", 81, 17.360000610351562, vixQuote), observedNow, vixOptions);
+  assert.equal(vix.previousClose, 17.35);
+  assert.equal(vix.previousSessionClose, 17.360000610351562);
+  assert.equal(vix.recoveredPreviousSession.barCount, 81);
+  assert.ok(vix.recoveredPreviousSession.referenceDifferencePercent > 0.05);
+  assert.throws(() => regularSessionSeries(vixDaily,
+    fixture("2026-12-22", 81, 17.37, vixQuote), observedNow, vixOptions), /Missing previous regular close/);
+  assert.throws(() => regularSessionSeries(vixDaily,
+    fixture("2026-12-22", 78, 17.360000610351562, vixQuote), observedNow, options), /Missing previous regular close/);
+});
+
 test("valid original or alternate daily data takes precedence over reconstructed history", async () => {
   const complete = structuredClone(missingDaily);
   complete.indicators.quote[0].close[3] = 728.7;

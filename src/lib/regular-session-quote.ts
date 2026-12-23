@@ -45,6 +45,7 @@ function recoverPreviousSession(
   date: string,
   grace: number,
   reference: number,
+  volatilityIndex: boolean,
 ): { row: DailyPoint; provenance: RecoveredPreviousSession } | null {
   const chart = intraday?.indicators?.quote?.[0];
   const bars = new Map<number, { time: number; close: number; high: number | null; low: number | null }>();
@@ -77,7 +78,12 @@ function recoverPreviousSession(
   // Allow small differences between the final five-minute bar and the
   // session reference (e.g. closing auction rounding); reject larger
   // discrepancies. This is corroboration, not an independent official close.
-  if (referenceDifferencePercent > 0.05) return null;
+  // The VIX index is quoted in hundredths of an index point. For a low
+  // index level a single hundredth can exceed the relative 0.05% tolerance
+  // (e.g. 17.35 vs 17.3600006). Allow that single display increment only
+  // for VIX, with a tiny allowance for Yahoo's float32 bar precision.
+  const oneVixHundredth = volatilityIndex && Math.abs(closingBar.close - reference) <= 0.01 + 0.00001;
+  if (referenceDifferencePercent > 0.05 && !oneVixHundredth) return null;
   const values = [...bars.values()];
   const highs = values.flatMap(bar => bar.high === null ? [] : [bar.high]);
   const lows = values.flatMap(bar => bar.low === null ? [] : [bar.low]);
@@ -177,7 +183,7 @@ export function regularSessionSeries(
     [...byDate.keys()].some(date => date > priorDate && date < expectedDate);
   if (!equityPrior && priorDate && !laterVolatilityObservation &&
     reportedChangeVerified && positive(meta?.previousClose)) {
-    const recovered = recoverPreviousSession(intraday, priorDate, grace, meta.previousClose);
+    const recovered = recoverPreviousSession(intraday, priorDate, grace, meta.previousClose, options.volatilityIndex === true);
     if (recovered) {
       equityPrior = recovered.row;
       byDate.set(priorDate, equityPrior);
