@@ -58,7 +58,7 @@ type MarketPulseResponse = {
   benchmarks?: MarketPulseItem[];
   error?: string;
   updatedAt?: string;
-  coverage?: { partialData?: boolean; failedSymbols?: string[] };
+  coverage?: { partialData?: boolean; failedSymbols?: string[]; recoveredSymbols?: string[] };
 };
 
 type MarketTickerItem = {
@@ -392,7 +392,10 @@ export default function MarketPulse({
       }
 
       setItems(displayedItems);
-      setCoverageWarning(data.coverage?.partialData ? `Unavailable quotes: ${data.coverage.failedSymbols?.join(", ") || "some benchmarks"}.` : null);
+      setCoverageWarning([
+            data.coverage?.partialData ? `Unavailable quotes: ${data.coverage.failedSymbols?.join(", ") || "some benchmarks"}.` : null,
+            data.coverage?.recoveredSymbols?.length ? `Prior close reconstructed from regular-session 5-minute bars: ${data.coverage.recoveredSymbols.join(", ")}. Historical indicators are provisional.` : null,
+          ].filter(Boolean).join(" ") || null);
 
       /*
        * Premarket context is intentionally loaded from the isolated ticker

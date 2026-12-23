@@ -27,6 +27,7 @@ type WatchlistStock = {
   quoteTime?: number;
   previousClose?: number;
   previousSessionClose?: number;
+  recoveredPreviousSession?: { date: string } | null;
   sma20?: number | null;
   sma160?: number | null;
   sma20SlopePercent?: number;
@@ -37,7 +38,7 @@ type WatchlistResponse = {
   updated?: string;
   watchlist?: WatchlistStock[];
   error?: string;
-  coverage?: { partialData?: boolean; failedSymbols?: string[] };
+  coverage?: { partialData?: boolean; failedSymbols?: string[]; recoveredSymbols?: string[] };
 };
 
 function formatPrice(price: number) {
@@ -52,7 +53,7 @@ function formatPrice(price: number) {
 function indicatorDetails(stock: WatchlistStock) {
   const fmt = (v: number | null | undefined) => typeof v === "number" && Number.isFinite(v) ? formatPrice(v) : "—";
   const slope = (v?: number) => typeof v === "number" && Number.isFinite(v) ? `${v > 0 ? "+" : ""}${v.toFixed(2)}%` : "—";
-  return `20-day SMA ${fmt(stock.sma20)} (5-session slope ${slope(stock.sma20SlopePercent)}) · 160-day SMA ${fmt(stock.sma160)} (10-session slope ${slope(stock.sma160SlopePercent)}) · ${stock.previousSessionClose !== undefined && stock.previousSessionClose !== stock.previousClose ? `Prior daily close ${fmt(stock.previousSessionClose)} · Session reference ${fmt(stock.previousClose)}` : `Prior close ${fmt(stock.previousClose)}`}`;
+  return `20-day SMA ${fmt(stock.sma20)} (5-session slope ${slope(stock.sma20SlopePercent)}) · 160-day SMA ${fmt(stock.sma160)} (10-session slope ${slope(stock.sma160SlopePercent)}) · ${stock.previousSessionClose !== undefined && (stock.recoveredPreviousSession || stock.previousSessionClose !== stock.previousClose) ? `${stock.recoveredPreviousSession ? "Reconstructed prior close" : "Prior daily close"} ${fmt(stock.previousSessionClose)} · Session reference ${fmt(stock.previousClose)}` : `Prior close ${fmt(stock.previousClose)}`}`;
 }
 
 function formatUpdatedAt(value?: string) {
@@ -123,7 +124,10 @@ export default function WatchlistPage() {
       }
 
       setWatchlist(result.watchlist.map(stock => ({ ...stock, status: normalizeWatchlistStatus(stock.status) })));
-      setCoverageWarning(result.coverage?.partialData ? `Unavailable quotes: ${result.coverage.failedSymbols?.join(", ") || "some symbols"}.` : null);
+      setCoverageWarning([
+            result.coverage?.partialData ? `Unavailable quotes: ${result.coverage.failedSymbols?.join(", ") || "some symbols"}.` : null,
+            result.coverage?.recoveredSymbols?.length ? `Prior close reconstructed from regular-session 5-minute bars: ${result.coverage.recoveredSymbols.join(", ")}. Historical indicators are provisional.` : null,
+          ].filter(Boolean).join(" ") || null);
       setUpdatedAt(result.updated);
     } catch (requestError) {
       console.error("Watchlist page error:", requestError);

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { regularSessionSeries } from "@/lib/regular-session-quote";
+import { regularSessionSeriesWithDailyFallback, type RecoveredPreviousSession } from "@/lib/regular-session-quote";
 
 export const revalidate = 900;
 
@@ -81,6 +81,7 @@ type BenchmarkResult = {
   sessionDate: string;
   previousClose: number;
   previousSessionClose: number;
+  recoveredPreviousSession: RecoveredPreviousSession | null;
   previousCloseSource: "yahoo-session-reference" | "daily-close";
   change: number;
   changePercent: number;
@@ -578,10 +579,14 @@ async function fetchBenchmark(
   const intradayResult =
     intradayData.chart?.result?.[0];
 
-  const { price, previousClose, previousSessionClose, previousCloseSource, quoteTime, sessionDate, closes: indicatorCloses } = regularSessionSeries(
+  const { price, previousClose, previousSessionClose, recoveredPreviousSession, previousCloseSource, quoteTime, sessionDate, closes: indicatorCloses } = await regularSessionSeriesWithDailyFallback(
     dailyResult, intradayResult, new Date(),
     { minimumSessions: 50, closeGraceMinutes: benchmark.type === "volatility" ? 15 : 0, volatilityIndex: benchmark.type === "volatility" },
+    async () => (await requestYahooChart("query2", benchmark.symbol, "1d", "6mo")).chart?.result?.[0],
   );
+  if (recoveredPreviousSession) {
+    console.warn(`market-pulse recovered prior session for ${benchmark.symbol}:`, recoveredPreviousSession);
+  }
   const change = price - previousClose;
   const changePercent = (change / previousClose) * 100;
 
@@ -655,6 +660,7 @@ async function fetchBenchmark(
     sessionDate,
     previousClose: round(previousClose),
     previousSessionClose: round(previousSessionClose),
+    recoveredPreviousSession,
     previousCloseSource,
     change: round(change),
     changePercent: round(changePercent),
@@ -840,6 +846,7 @@ export async function GET() {
         returned: benchmarks.length,
         failed: failedSymbols.length,
         failedSymbols,
+        recoveredSymbols: benchmarks.filter(item => item.recoveredPreviousSession !== null).map(item => item.symbol),
         partialData:
           failedSymbols.length > 0,
       },

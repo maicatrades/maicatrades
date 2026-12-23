@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { regularSessionSeries } from "@/lib/regular-session-quote";
+import { regularSessionSeriesWithDailyFallback, type RecoveredPreviousSession } from "@/lib/regular-session-quote";
 import type { WatchlistSetupStatus as Status } from "@/lib/watchlist-status";
 
 export const revalidate = 900;
@@ -61,6 +61,7 @@ type WatchlistResult = {
   price: number;
   previousClose: number;
   previousSessionClose: number;
+  recoveredPreviousSession: RecoveredPreviousSession | null;
   previousCloseSource: "yahoo-session-reference" | "daily-close";
   quoteTime: number;
   sessionDate: string;
@@ -558,10 +559,14 @@ async function fetchWatchlistStock(
     fetchYahooChart(stock.symbol, "1d", "2y"),
     fetchYahooChart(stock.symbol, "5m", "5d"),
   ]);
-  const { price, previousClose, previousSessionClose, previousCloseSource, quoteTime, sessionDate, closes, rows } = regularSessionSeries(
+  const { price, previousClose, previousSessionClose, recoveredPreviousSession, previousCloseSource, quoteTime, sessionDate, closes, rows } = await regularSessionSeriesWithDailyFallback(
     dailyData.chart?.result?.[0], intradayData.chart?.result?.[0],
     new Date(), { minimumSessions: 170 },
+    async () => (await requestYahooChart("query2", stock.symbol, "1d", "2y")).chart?.result?.[0],
   );
+  if (recoveredPreviousSession) {
+    console.warn(`watchlist recovered prior session for ${stock.symbol}:`, recoveredPreviousSession);
+  }
   const changePercent = ((price - previousClose) / previousClose) * 100;
 
   // Existing EMA calculations retained so current components do not break.
@@ -625,6 +630,7 @@ async function fetchWatchlistStock(
     price: round(price),
     previousClose: round(previousClose),
     previousSessionClose: round(previousSessionClose),
+    recoveredPreviousSession,
     previousCloseSource,
     quoteTime,
     sessionDate,
@@ -734,6 +740,7 @@ export async function GET() {
         returned: watchlist.length,
         failed: failedSymbols.length,
         failedSymbols,
+        recoveredSymbols: watchlist.filter(item => item.recoveredPreviousSession !== null).map(item => item.symbol),
         partialData:
           failedSymbols.length > 0,
       },
